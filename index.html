@@ -12,7 +12,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- QR Code Generator & Scanner -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
   <!-- SheetJS for Excel (.xlsx) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <!-- jsPDF & AutoTable for PDF -->
@@ -1304,7 +1303,12 @@
         <button onclick="closeQRScanner()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div class="p-4 text-center">
-        <div id="qr-reader" class="w-full rounded-xl overflow-hidden border border-slate-200"></div>
+        <div id="qr-reader" class="w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50 min-h-[250px] flex items-center justify-center">
+          <div id="qrScannerStatus" class="px-4 py-8 text-center text-sm text-slate-500">
+            <span class="inline-block w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin align-middle mr-2"></span>
+            Preparing camera…
+          </div>
+        </div>
         <p class="text-xs text-slate-500 mt-3">Scan student ID card to open profile instantly</p>
       </div>
     </div>
@@ -1719,6 +1723,9 @@
     let activeProfileCalendarYear = new Date().getFullYear();
     let activePaymentStudent = null;
     let html5QrScanner = null;
+    let qrScannerLoadPromise = null;
+    let qrScannerOpening = false;
+    let qrScannerSession = 0;
     let activeManageMonthData = null;
 
     function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -4391,39 +4398,148 @@
       window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
     }
 
-    // ==================== QR SCANNER ====================
-    function openQRScanner() {
-      openModal('qrScannerModal');
-      html5QrScanner = new Html5Qrcode("qr-reader");
-      html5QrScanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
-        (decodedText) => {
-          let clean = decodedText.startsWith("STU:") ? decodedText.replace("STU:", "") : decodedText;
-          closeQRScanner();
-          const found = students.find(s => s.roll.toLowerCase() === clean.toLowerCase());
-          if (found) {
-            viewStudentProfile(found.id);
-          } else {
-            document.getElementById('searchInput').value = clean;
-            renderStudents();
-          }
-        },
-        () => {}
-      ).catch(() => {
-        alert("Camera permission denied or camera not found.");
-        closeQRScanner();
-      });
+    // ==================== QR SCANNER (LAZY-LOADED & CLEANED UP) ====================
+    function setQRScannerStatus(message, showSpinner = false) {
+      const reader = document.getElementById('qr-reader');
+      if (!reader) return;
+      let status = document.getElementById('qrScannerStatus');
+      if (!status) {
+        status = document.createElement('div');
+        status.id = 'qrScannerStatus';
+        status.className = 'px-4 py-8 text-center text-sm text-slate-500';
+        reader.appendChild(status);
+      }
+      status.innerHTML = showSpinner
+        ? `<span class="inline-block w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin align-middle mr-2"></span>${message}`
+        : message;
+      status.classList.remove('hidden');
     }
 
-    function closeQRScanner() {
-      if (html5QrScanner) {
-        html5QrScanner.stop().then(() => {
-          html5QrScanner.clear();
-          closeModal('qrScannerModal');
-        }).catch(() => closeModal('qrScannerModal'));
-      } else {
-        closeModal('qrScannerModal');
+    function loadQRScannerLibrary() {
+      if (window.Html5Qrcode) return Promise.resolve();
+      if (qrScannerLoadPromise) return qrScannerLoadPromise;
+
+      qrScannerLoadPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://unpkg.com/html5-qrcode';
+        script.async = true;
+        script.onload = () => window.Html5Qrcode
+          ? resolve()
+          : reject(new Error('QR scanner library did not initialize.'));
+        script.onerror = () => reject(new Error('Could not download QR scanner library.'));
+        document.head.appendChild(script);
+      }).catch(error => {
+        qrScannerLoadPromise = null; // Allow retry after a network failure.
+        throw error;
+      });
+
+      return qrScannerLoadPromise;
+    }
+
+    async function openQRScanner() {
+      if (qrScannerOpening) return;
+      qrScannerOpening = true;
+      const session = ++qrScannerSession;
+
+      openModal('qrScannerModal');
+      setQRScannerStatus('Preparing QR scanner…', true);
+
+      // Give the modal a frame to paint before loading the library or requesting camera access.
+      await new Promise(resolve => requestAnimationFrame(resolve));
+
+      try {
+        await loadQRScannerLibrary();
+        if (session !== qrScannerSession) return;
+
+        // Clean up any previous scanner instance before creating a new one.
+        if (html5QrScanner) {
+          try {
+            if (html5QrScanner.isScanning) await html5QrScanner.stop();
+            html5QrScanner.clear();
+          } catch (_) {}
+          html5QrScanner = null;
+        }
+
+        const reader = document.getElementById('qr-reader');
+        reader.innerHTML = '';
+        const status = document.createElement('div');
+        status.id = 'qrScannerStatus';
+        status.className = 'px-4 py-8 text-center text-sm text-slate-500';
+        status.innerHTML = '<span class="inline-block w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin align-middle mr-2"></span>Requesting camera access…';
+        reader.appendChild(status);
+
+        const scanner = new Html5Qrcode('qr-reader', { verbose: false });
+        html5QrScanner = scanner;
+
+        await scanner.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: (viewWidth, viewHeight) => {
+              const size = Math.max(160, Math.min(240, Math.floor(Math.min(viewWidth, viewHeight) * 0.72)));
+              return { width: size, height: size };
+            },
+            aspectRatio: 1.0
+          },
+          (decodedText) => {
+            if (session !== qrScannerSession) return;
+            const clean = String(decodedText).trim().replace(/^STU:/i, '');
+            closeQRScanner();
+
+            const found = students.find(s =>
+              String(s.roll || '').trim().toLowerCase() === clean.toLowerCase()
+            );
+            if (found) {
+              viewStudentProfile(found.id);
+            } else {
+              document.getElementById('searchInput').value = clean;
+              renderStudents();
+            }
+          },
+          () => {}
+        );
+
+        if (session !== qrScannerSession) {
+          try { if (scanner.isScanning) await scanner.stop(); } catch (_) {}
+          try { scanner.clear(); } catch (_) {}
+          return;
+        }
+
+        const statusEl = document.getElementById('qrScannerStatus');
+        if (statusEl) statusEl.remove();
+      } catch (error) {
+        console.error('QR scanner start error:', error);
+        if (session === qrScannerSession) {
+          setQRScannerStatus('Camera could not start. Check camera permission and internet connection, then try again.');
+          alert('Camera permission denied, camera unavailable, or QR scanner could not load. Please allow camera access and try again.');
+          closeQRScanner();
+        }
+      } finally {
+        if (session === qrScannerSession) qrScannerOpening = false;
+      }
+    }
+
+    async function closeQRScanner() {
+      // Invalidate any pending library load or camera startup.
+      ++qrScannerSession;
+      qrScannerOpening = false;
+
+      const scanner = html5QrScanner;
+      html5QrScanner = null;
+
+      if (scanner) {
+        try {
+          if (scanner.isScanning) await scanner.stop();
+        } catch (error) {
+          console.warn('QR camera stop:', error);
+        }
+        try { scanner.clear(); } catch (_) {}
+      }
+
+      closeModal('qrScannerModal');
+      const reader = document.getElementById('qr-reader');
+      if (reader) {
+        reader.innerHTML = '<div id="qrScannerStatus" class="px-4 py-8 text-center text-sm text-slate-500">Camera closed</div>';
       }
     }
 
