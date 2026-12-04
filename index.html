@@ -1144,7 +1144,11 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Payment Date</label>
-            <input type="date" id="targetMonthDate" class="w-full px-3 py-2 border rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 text-xs">
+            <div class="relative">
+              <input type="text" id="targetMonthDateDisplay" readonly placeholder="DD/MM/YYYY" aria-label="Payment date in day/month/year format" class="w-full px-3 py-2 pr-10 border rounded-lg bg-white text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 pointer-events-none">
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">▦</span>
+              <input type="date" id="targetMonthDate" aria-label="Choose payment date" onchange="syncPaymentDatePicker('targetMonthDate','targetMonthDateDisplay')" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+            </div>
           </div>
         </div>
 
@@ -1238,7 +1242,11 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-600 uppercase mb-1">Payment Date</label>
-            <input type="date" id="payCustomDate" class="w-full px-3 py-2 border rounded-lg bg-white focus:ring-2 focus:ring-emerald-500 text-xs">
+            <div class="relative">
+              <input type="text" id="payCustomDateDisplay" readonly placeholder="DD/MM/YYYY" aria-label="Payment date in day/month/year format" class="w-full px-3 py-2 pr-10 border rounded-lg bg-white text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 pointer-events-none">
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">▦</span>
+              <input type="date" id="payCustomDate" aria-label="Choose payment date" onchange="syncPaymentDatePicker('payCustomDate','payCustomDateDisplay')" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+            </div>
           </div>
         </div>
 
@@ -3002,6 +3010,14 @@
       syncAdmissionDatePicker(isoId, displayId);
     }
 
+    // Payment date picker: retain native Android calendar while displaying DD/MM/YYYY.
+    function syncPaymentDatePicker(isoId, displayId) {
+      const isoInput = document.getElementById(isoId);
+      const display = document.getElementById(displayId);
+      if (!isoInput || !display) return;
+      display.value = isoDateToDMY(isoInput.value);
+    }
+
     // ==================== NEW ADMISSION ====================
     function getNextStudentRollNumber() {
       // Use the highest numeric roll, preserving at least three digits (005 -> 006).
@@ -3442,6 +3458,7 @@
       document.getElementById('targetMonthAvailAdvance').innerText = `₹${s.advanceBalance || 0}`;
       document.getElementById('targetMonthCollectorDisplay').innerText = getCurrentCollectorName();
       document.getElementById('targetMonthDate').value = new Date().toISOString().slice(0, 10);
+      syncPaymentDatePicker('targetMonthDate', 'targetMonthDateDisplay');
 
       const availAdvance = s.advanceBalance || 0;
       const suggestedAmount = Math.max(0, s.monthlyFee - availAdvance);
@@ -4218,6 +4235,7 @@
       document.getElementById('payStudentAdvBadge').innerText = `Advance: ₹${dueInfo.advanceInWallet}`;
       document.getElementById('genPaymentCollectorDisplay').innerText = collector;
       document.getElementById('payCustomDate').value = new Date().toISOString().slice(0, 10);
+      syncPaymentDatePicker('payCustomDate', 'payCustomDateDisplay');
       
       const coverSelect = document.getElementById('payMonthCoverSelect');
       coverSelect.innerHTML = '';
