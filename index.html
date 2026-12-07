@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tuition Fee Management System</title>
   <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- Supabase Cloud SDK -->
@@ -56,8 +56,106 @@
       #mainStudentsTable tbody td.sticky-col-name { min-width: 7.5rem; }
     }
 </style>
+
+  <style id="critical-startup-visibility">
+    .hidden { display: none !important; }
+    /* Keep overlays hidden until the app explicitly opens them. */
+    #loginScreen { display: none !important; }
+    #loginScreen.auth-visible { display: flex !important; }
+    #annualPromotionModal { display: none !important; }
+    #annualPromotionModal:not(.hidden) { display: flex !important; }
+  </style>
 </head>
 <body class="bg-slate-100 text-slate-900 font-sans min-h-screen">
+
+  <!-- ==================== MODAL: ANNUAL STUDENT PROMOTION ==================== -->
+  <div id="annualPromotionModal" class="hidden fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white w-full max-w-5xl max-h-[94vh] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+      <div class="bg-gradient-to-r from-indigo-700 to-violet-700 text-white px-4 py-4 flex items-center justify-between">
+        <div>
+          <h2 class="font-black text-lg flex items-center gap-2"><i data-lucide="graduation-cap" class="w-5 h-5"></i> Annual Student Promotion</h2>
+          <p class="text-xs text-indigo-100 mt-1">Select students, review next class and automatic batch fee, then confirm</p>
+        </div>
+        <button onclick="closeModal('annualPromotionModal')" class="text-white/90 hover:text-white p-2" aria-label="Close"><i data-lucide="x" class="w-6 h-6"></i></button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="rounded-xl bg-indigo-50 border border-indigo-100 p-3">
+            <label class="block text-xs font-bold text-indigo-900 mb-1">Promotion Effective Date</label>
+            <div class="relative">
+              <input type="text" id="promotionDateDisplay" readonly placeholder="DD/MM/YYYY" class="w-full bg-white border border-indigo-200 rounded-lg px-3 py-2 pr-10 text-sm pointer-events-none">
+              <span class="absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500 pointer-events-none">▦</span>
+              <input type="date" id="promotionDate" aria-label="Choose promotion effective date" onchange="syncPaymentDatePicker('promotionDate','promotionDateDisplay')" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+            </div>
+            <p class="text-[10px] text-indigo-700 mt-1">Changes apply immediately when confirmed; this date is saved as the effective date.</p>
+          </div>
+          <div class="rounded-xl bg-white border border-indigo-100 p-3 sm:col-span-1">
+            <label class="block text-xs font-bold text-slate-700 mb-1" for="promotionStudentSearch">Search Student</label>
+            <input type="search" id="promotionStudentSearch" oninput="renderPromotionStudents()" placeholder="Name or roll number..." class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-400 outline-none">
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <label class="block text-xs font-bold text-slate-600 mb-1">Filter Current Class</label>
+            <select id="promotionClassFilter" onchange="renderPromotionStudents()" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm">
+              <option value="ALL">All Classes</option>
+            </select>
+            <p class="text-[10px] text-slate-500 mt-1">Only active students are listed.</p>
+          </div>
+          <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-3 flex flex-col justify-center">
+            <span class="text-xs font-bold text-emerald-800">Selected Students</span>
+            <strong id="promotionSelectedCount" class="text-2xl text-emerald-700">0</strong>
+            <span id="promotionEligibleCount" class="text-[10px] text-emerald-700">0 eligible students</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-2">
+            <button type="button" onclick="togglePromotionSelectVisible(true)" class="text-xs font-bold px-3 py-2 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100">Select Visible</button>
+            <button type="button" onclick="togglePromotionSelectVisible(false)" class="text-xs font-bold px-3 py-2 rounded-lg bg-slate-100 text-slate-700">Clear Visible</button>
+          </div>
+          <span class="text-[11px] text-slate-500">New fee is taken from the destination batch default fee.</span>
+        </div>
+
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs min-w-[700px]">
+              <thead class="bg-slate-100 text-slate-600 uppercase">
+                <tr>
+                  <th class="p-3 text-left">Select</th>
+                  <th class="p-3 text-left">Student</th>
+                  <th class="p-3 text-left">Current Class</th>
+                  <th class="p-3 text-left">New Class</th>
+                  <th class="p-3 text-right">Old Fee</th>
+                  <th class="p-3 text-right">New Batch Fee</th>
+                </tr>
+              </thead>
+              <tbody id="promotionStudentsBody">
+                <tr><td colspan="6" class="p-6 text-center text-slate-400">Open promotion to load students.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+          <p class="font-bold">Before confirming</p>
+          <p>• Previous payments, due months, advance wallet and admission date are preserved.</p>
+          <p>• Only selected active students' class and monthly fee will change.</p>
+          <p>• The promotion date and old/new class & fee are recorded in each student's history.</p>
+          <p>• Students in the final batch, or without a next batch, cannot be promoted automatically.</p>
+        </div>
+        <div id="promotionPreview" class="hidden rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900"></div>
+      </div>
+      <div class="border-t border-slate-200 p-3 flex flex-col sm:flex-row gap-2 justify-between bg-white">
+        <button type="button" onclick="rollbackLatestPromotion()" class="px-4 py-2.5 rounded-lg border border-rose-200 text-rose-700 font-bold text-xs hover:bg-rose-50">Rollback Latest Promotion</button>
+        <div class="flex gap-2">
+          <button type="button" onclick="previewAnnualPromotion()" class="px-4 py-2.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">Preview Changes</button>
+          <button type="button" onclick="confirmAnnualPromotion()" class="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow">Confirm Promotion</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
 
   <!-- ==================== FULL-SCREEN NO INTERNET ALERT ==================== -->
   <div id="offlineOverlay" class="hidden fixed inset-0 bg-slate-950/95 z-[100] flex flex-col items-center justify-center p-6 text-center text-white backdrop-blur-md">
@@ -78,7 +176,7 @@
   </div>
 
   <!-- ==================== LOGIN SCREEN OVERLAY ==================== -->
-  <div id="loginScreen" class="fixed inset-0 bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 z-50 flex items-center justify-center p-4">
+  <div id="loginScreen" class="hidden fixed inset-0 bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden border border-slate-100">
       <div class="bg-indigo-700 p-6 text-center text-white">
         <div class="inline-flex p-3 bg-indigo-600 rounded-2xl text-amber-300 shadow-inner mb-3">
@@ -171,6 +269,10 @@
           <button onclick="openStudentsOverview(true)" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left">
             <i data-lucide="chart-no-axes-combined" class="w-4 h-4 text-cyan-300"></i>
             <span>Students</span>
+          </button>
+          <button onclick="openAnnualPromotionModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left">
+            <i data-lucide="graduation-cap" class="w-4 h-4 text-amber-300"></i>
+            <span>Annual Student Promotion</span>
           </button>
 
           <button onclick="openFeeDistributionModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white transition text-left">
@@ -2223,6 +2325,90 @@
       s.roll = newRoll;
       s.name = newName;
       s.class = newClass;
+
+      const previousFee = Math.max(0, Number(s.monthlyFee) || 0);
+      if (newFee !== previousFee) {
+        // If the student has been promoted, a later fee edit revises the promoted fee
+        // from the original promotion effective date. Fees before that date stay untouched.
+        const promotionEvents = (s.history || [])
+          .filter(h => h && h.type === 'Promotion' && h.promotionEffectiveDate)
+          .sort((a, b) => String(b.promotionEffectiveDate).localeCompare(String(a.promotionEffectiveDate)));
+        const latestPromotion = promotionEvents[0] || null;
+        const now = new Date();
+        const todayLocal = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+        const feeEffectiveDate = latestPromotion ? latestPromotion.promotionEffectiveDate : todayLocal;
+
+        if (latestPromotion) {
+          const previousPromotedFee = Number(latestPromotion.newMonthlyFee);
+          latestPromotion.newMonthlyFee = newFee;
+          latestPromotion.note = `Annual promotion: ${latestPromotion.oldClass} → ${latestPromotion.newClass}; monthly fee ₹${latestPromotion.oldMonthlyFee} → ₹${newFee}; effective ${isoDateToDMY(feeEffectiveDate)}. Promoted fee edited from ₹${previousPromotedFee} to ₹${newFee}.`;
+
+          if (!Array.isArray(s.feeHistory)) s.feeHistory = [];
+          const promotionFeeRecord = s.feeHistory.find(r => r && r.promotionBatchId === latestPromotion.promotionBatchId);
+          if (promotionFeeRecord) {
+            promotionFeeRecord.monthlyFee = newFee;
+            promotionFeeRecord.oldMonthlyFee = Number(latestPromotion.oldMonthlyFee);
+          } else {
+            s.feeHistory.push({
+              effectiveFrom: feeEffectiveDate,
+              monthlyFee: newFee,
+              oldMonthlyFee: Number(latestPromotion.oldMonthlyFee),
+              promotionBatchId: latestPromotion.promotionBatchId
+            });
+          }
+
+          // Remove superseded fee edits dated on/after this promotion; retain all pre-promotion history.
+          s.history = s.history.filter(h => !(h && h.type === 'Fee Change' &&
+            h.feeEffectiveDate && String(h.feeEffectiveDate) >= String(feeEffectiveDate)));
+          s.feeHistory = s.feeHistory.filter(r => !(r && r.feeChangeId &&
+            r.effectiveFrom && String(r.effectiveFrom) >= String(feeEffectiveDate)));
+          // Rebuild the promotion entry if a filter removed it from feeHistory.
+          if (!s.feeHistory.some(r => r && r.promotionBatchId === latestPromotion.promotionBatchId)) {
+            s.feeHistory.push({
+              effectiveFrom: feeEffectiveDate,
+              monthlyFee: newFee,
+              oldMonthlyFee: Number(latestPromotion.oldMonthlyFee),
+              promotionBatchId: latestPromotion.promotionBatchId
+            });
+          }
+
+          const auditId = 'FEEEDIT-' + Date.now();
+          s.history.unshift({
+            amount: 0,
+            mode: 'Promoted Monthly Fee Edited',
+            note: `Promoted monthly fee changed from ₹${previousFee} to ₹${newFee}; applies from promotion date ${isoDateToDMY(feeEffectiveDate)}. Earlier fees remain unchanged.`,
+            date: now.toISOString(),
+            type: 'Fee Edit Audit',
+            feeChangeId: auditId,
+            feeEffectiveDate,
+            oldMonthlyFee: previousFee,
+            newMonthlyFee: newFee,
+            promotionBatchId: latestPromotion.promotionBatchId
+          });
+        } else {
+          const feeChangeId = 'FEE-' + Date.now();
+          if (!Array.isArray(s.history)) s.history = [];
+          s.history.unshift({
+            amount: 0,
+            mode: 'Monthly Fee Change',
+            note: `Monthly fee changed from ₹${previousFee} to ₹${newFee}; effective from ${isoDateToDMY(feeEffectiveDate)}`,
+            date: now.toISOString(),
+            type: 'Fee Change',
+            feeChangeId,
+            feeEffectiveDate,
+            oldMonthlyFee: previousFee,
+            newMonthlyFee: newFee
+          });
+          if (!Array.isArray(s.feeHistory)) s.feeHistory = [];
+          s.feeHistory.push({
+            effectiveFrom: feeEffectiveDate,
+            monthlyFee: newFee,
+            oldMonthlyFee: previousFee,
+            feeChangeId
+          });
+        }
+      }
+
       s.monthlyFee = newFee;
       s.phone = newPhone;
       s.admissionDate = newAdmDate;
@@ -2360,6 +2546,7 @@
         try {
           currentLoggedInAdmin = JSON.parse(stored);
           applyAdminProfileUI(currentLoggedInAdmin);
+          document.getElementById('loginScreen').classList.remove('auth-visible');
           document.getElementById('loginScreen').classList.add('hidden');
           document.getElementById('appContainer').classList.remove('hidden');
           initSupabase();
@@ -2367,12 +2554,20 @@
         } catch(e) {}
       }
       document.getElementById('loginScreen').classList.remove('hidden');
+      document.getElementById('loginScreen').classList.add('auth-visible');
       document.getElementById('appContainer').classList.add('hidden');
       lucide.createIcons();
     }
 
     function isMirajAdmin() {
       return !!(currentLoggedInAdmin && String(currentLoggedInAdmin.username || '').toLowerCase() === 'miraj');
+    }
+
+    // Calendar multi-select payments are available to the three authorized staff accounts.
+    function canUseCalendarMultiPayment() {
+      const names = [currentLoggedInAdmin?.username, currentLoggedInAdmin?.displayName]
+        .filter(Boolean).map(v => String(v).trim().toLowerCase());
+      return ['miraj','moyna','abida'].some(name => names.includes(name));
     }
 
     function refreshMirajOnlyControls() {
@@ -2495,6 +2690,7 @@
         localStorage.setItem('tuition_current_admin', JSON.stringify(currentLoggedInAdmin));
         errEl.classList.add('hidden');
         applyAdminProfileUI(currentLoggedInAdmin);
+        document.getElementById('loginScreen').classList.remove('auth-visible');
         document.getElementById('loginScreen').classList.add('hidden');
         document.getElementById('appContainer').classList.remove('hidden');
         initSupabase();
@@ -2507,6 +2703,7 @@
       if (confirm('Are you sure you want to sign out?')) {
         localStorage.removeItem('tuition_current_admin');
         currentLoggedInAdmin = null;
+        document.getElementById('loginScreen').classList.remove('auth-visible');
         document.getElementById('loginUsername').value = '';
         document.getElementById('loginPassword').value = '';
         checkAuthSession();
@@ -2639,6 +2836,15 @@
               exemptedMonths: s.exempted_months || [],
               advanceBalance: parseFloat(s.advance_balance) || 0,
               history: s.history || [],
+              feeHistory: (s.history || []).filter(h => h && (
+                h.type === 'Promotion' || h.type === 'Fee Change'
+              )).map(h => ({
+                effectiveFrom: h.promotionEffectiveDate || h.feeEffectiveDate,
+                monthlyFee: Number(h.newMonthlyFee),
+                oldMonthlyFee: Number(h.oldMonthlyFee),
+                promotionBatchId: h.promotionBatchId || null,
+                feeChangeId: h.feeChangeId || null
+              })).filter(r => r.effectiveFrom && Number.isFinite(r.monthlyFee)),
               noLongerAttending: !!s.no_longer_attending,
               noLongerFromDate: s.no_longer_from_date || '',
               attendingFromDate: s.attending_from_date || ''
@@ -2989,6 +3195,183 @@
       else filterSelect.value = "ALL";
     }
 
+
+    // ==================== ANNUAL STUDENT PROMOTION ====================
+    let promotionSelection = new Set();
+    let promotionBatchId = null;
+
+    function getNextPromotionBatch(currentClass) {
+      const index = batches.findIndex(b => b.name === currentClass);
+      if (index < 0 || index >= batches.length - 1) return null;
+      return batches[index + 1] || null;
+    }
+
+    function openAnnualPromotionModal() {
+      promotionSelection = new Set();
+      const dateInput = document.getElementById('promotionDate');
+      const today = new Date();
+      const localToday = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+      dateInput.value = localToday;
+      syncPaymentDatePicker('promotionDate', 'promotionDateDisplay');
+
+      const filter = document.getElementById('promotionClassFilter');
+      const oldFilter = filter.value || 'ALL';
+      filter.innerHTML = '<option value="ALL">All Classes</option>' +
+        batches.map(b => `<option value="${escapeHTML(b.name)}">${escapeHTML(b.name)}</option>`).join('');
+      filter.value = batches.some(b => b.name === oldFilter) ? oldFilter : 'ALL';
+
+      const preview = document.getElementById('promotionPreview');
+      preview.classList.add('hidden');
+      renderPromotionStudents();
+      openModal('annualPromotionModal');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function renderPromotionStudents() {
+      const body = document.getElementById('promotionStudentsBody');
+      const filter = document.getElementById('promotionClassFilter').value;
+      const query = (document.getElementById('promotionStudentSearch')?.value || '').trim().toLowerCase();
+      const active = students.filter(s => !s.noLongerAttending && (filter === 'ALL' || s.class === filter) &&
+        (!query || String(s.name || '').toLowerCase().includes(query) || String(s.roll || '').toLowerCase().includes(query)));
+      const rows = active.map(s => {
+        const next = getNextPromotionBatch(s.class);
+        const canPromote = !!next;
+        const checked = promotionSelection.has(String(s.id));
+        const targetName = next ? next.name : 'No next batch';
+        const targetFee = next ? `₹${Number(next.defaultFee || 0).toLocaleString('en-IN')}` : '—';
+        return `<tr class="border-t border-slate-100 ${checked ? 'bg-indigo-50/60' : ''}">
+          <td class="p-3"><input type="checkbox" ${checked ? 'checked' : ''} ${canPromote ? '' : 'disabled'} onchange="togglePromotionStudent('${String(s.id).replace(/'/g,"\\'")}',this.checked)" class="w-4 h-4 accent-indigo-600"></td>
+          <td class="p-3"><div class="font-bold text-slate-800">${escapeHTML(s.name || 'Unnamed')}</div><div class="text-[10px] text-slate-500">Roll: ${escapeHTML(s.roll || '—')}</div></td>
+          <td class="p-3">${escapeHTML(s.class || '—')}</td>
+          <td class="p-3"><span class="${canPromote ? 'text-indigo-700 font-bold' : 'text-slate-400'}">${escapeHTML(targetName)}</span></td>
+          <td class="p-3 text-right">₹${Number(s.monthlyFee || 0).toLocaleString('en-IN')}</td>
+          <td class="p-3 text-right font-bold text-emerald-700">${targetFee}</td>
+        </tr>`;
+      }).join('');
+      body.innerHTML = rows || '<tr><td colspan="6" class="p-6 text-center text-slate-400">No active students found for this class.</td></tr>';
+      document.getElementById('promotionEligibleCount').innerText = `${active.filter(s => getNextPromotionBatch(s.class)).length} eligible students`;
+      updatePromotionSelectedCount();
+    }
+
+    function togglePromotionStudent(id, checked) {
+      if (checked) promotionSelection.add(String(id));
+      else promotionSelection.delete(String(id));
+      updatePromotionSelectedCount();
+      const preview = document.getElementById('promotionPreview');
+      preview.classList.add('hidden');
+    }
+
+    function togglePromotionSelectVisible(checked) {
+      const filter = document.getElementById('promotionClassFilter').value;
+      const query = (document.getElementById('promotionStudentSearch')?.value || '').trim().toLowerCase();
+      students.filter(s => !s.noLongerAttending && (filter === 'ALL' || s.class === filter) &&
+        (!query || String(s.name || '').toLowerCase().includes(query) || String(s.roll || '').toLowerCase().includes(query)) && getNextPromotionBatch(s.class))
+        .forEach(s => checked ? promotionSelection.add(String(s.id)) : promotionSelection.delete(String(s.id)));
+      renderPromotionStudents();
+    }
+
+    function updatePromotionSelectedCount() {
+      document.getElementById('promotionSelectedCount').innerText = promotionSelection.size;
+    }
+
+    function getPromotionPlan() {
+      const effectiveDate = document.getElementById('promotionDate').value;
+      const selected = students.filter(s => promotionSelection.has(String(s.id)) && !s.noLongerAttending);
+      return {
+        effectiveDate,
+        items: selected.map(s => {
+          const next = getNextPromotionBatch(s.class);
+          if (!next) return null;
+          return { student: s, oldClass: s.class, newClass: next.name,
+            oldFee: Number(s.monthlyFee || 0), newFee: Number(next.defaultFee || 0) };
+        }).filter(Boolean)
+      };
+    }
+
+    function previewAnnualPromotion() {
+      const plan = getPromotionPlan();
+      const box = document.getElementById('promotionPreview');
+      if (!plan.effectiveDate) { alert('Please choose the promotion effective date.'); return; }
+      if (!plan.items.length) { alert('Please select at least one eligible student.'); return; }
+      const totalFeeChange = plan.items.reduce((sum, x) => sum + (x.newFee - x.oldFee), 0);
+      box.innerHTML = `<strong>Promotion Preview</strong><br>${plan.items.length} student(s) selected<br>Effective date: ${isoDateToDMY(plan.effectiveDate)}<br>Monthly fee total change: ${totalFeeChange >= 0 ? '+' : ''}₹${totalFeeChange.toLocaleString('en-IN')}<br><span class="text-xs">Confirm to apply these class and fee changes now.</span>`;
+      box.classList.remove('hidden');
+    }
+
+    async function confirmAnnualPromotion() {
+      const plan = getPromotionPlan();
+      if (!plan.effectiveDate) { alert('Please choose the promotion effective date.'); return; }
+      if (!plan.items.length) { alert('Please select at least one eligible student.'); return; }
+      const summary = plan.items.slice(0, 8).map(x => `${x.student.name} (#${x.student.roll}): ${x.oldClass} → ${x.newClass}, ₹${x.oldFee} → ₹${x.newFee}`).join('\\n');
+      const suffix = plan.items.length > 8 ? `\\n…and ${plan.items.length - 8} more student(s).` : '';
+      if (!confirm(`Confirm promotion for ${plan.items.length} student(s)?\\nEffective date: ${isoDateToDMY(plan.effectiveDate)}\\n\\n${summary}${suffix}\\n\\nPrevious payment, due and advance records will remain unchanged.`)) return;
+
+      const batchId = 'PROMO-' + Date.now();
+      const timestamp = new Date().toISOString();
+      for (const item of plan.items) {
+        const s = item.student;
+        if (!Array.isArray(s.history)) s.history = [];
+        s.history.unshift({
+          amount: 0,
+          mode: 'Class Promotion',
+          note: `Annual promotion: ${item.oldClass} → ${item.newClass}; monthly fee ₹${item.oldFee} → ₹${item.newFee}; effective ${isoDateToDMY(plan.effectiveDate)}`,
+          date: timestamp,
+          type: 'Promotion',
+          promotionBatchId: batchId,
+          promotionEffectiveDate: plan.effectiveDate,
+          oldClass: item.oldClass,
+          newClass: item.newClass,
+          oldMonthlyFee: item.oldFee,
+          newMonthlyFee: item.newFee
+        });
+        if (!Array.isArray(s.feeHistory)) s.feeHistory = [];
+        s.feeHistory.push({
+          effectiveFrom: plan.effectiveDate,
+          monthlyFee: item.newFee,
+          oldMonthlyFee: item.oldFee,
+          promotionBatchId: batchId,
+          oldClass: item.oldClass,
+          newClass: item.newClass
+        });
+        s.class = item.newClass;
+        s.monthlyFee = item.newFee;
+        await syncStudentToCloud(s);
+      }
+
+      localStorage.setItem('latest_student_promotion_batch', batchId);
+      promotionSelection.clear();
+      populateBatchDropdowns();
+      updateMetrics();
+      renderStudents();
+      alert(`Successfully promoted ${plan.items.length} student(s).\\nEffective date: ${isoDateToDMY(plan.effectiveDate)}\\nPromotion reference: ${batchId}`);
+      closeModal('annualPromotionModal');
+    }
+
+    async function rollbackLatestPromotion() {
+      const batchId = localStorage.getItem('latest_student_promotion_batch');
+      if (!batchId) { alert('No recent promotion batch is available to rollback on this device.'); return; }
+      const affected = students.filter(s => (s.history || []).some(h => h.type === 'Promotion' && h.promotionBatchId === batchId));
+      if (!affected.length) { alert('No matching promotion records were found.'); return; }
+      if (!confirm(`Rollback the latest promotion for ${affected.length} student(s)?\\nTheir class and monthly fee will return to the previous values. Payment and due records will remain unchanged.`)) return;
+
+      for (const s of affected) {
+        const recordIndex = (s.history || []).findIndex(h => h.type === 'Promotion' && h.promotionBatchId === batchId);
+        if (recordIndex < 0) continue;
+        const record = s.history[recordIndex];
+        s.class = record.oldClass;
+        s.monthlyFee = Number(record.oldMonthlyFee || 0);
+        s.feeHistory = (s.feeHistory || []).filter(r => r.promotionBatchId !== batchId);
+        s.history.splice(recordIndex, 1);
+        await syncStudentToCloud(s);
+      }
+      localStorage.removeItem('latest_student_promotion_batch');
+      populateBatchDropdowns();
+      updateMetrics();
+      renderStudents();
+      alert(`Rollback completed for ${affected.length} student(s).`);
+      renderPromotionStudents();
+    }
+
     // Native date picker remains active; the visible companion always displays DD/MM/YYYY.
     function isoDateToDMY(iso) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return '';
@@ -3102,9 +3485,55 @@
     }
 
     // ==================== MATURITY & DUES CALCULATION ====================
+    // Resolve the fee applicable to a particular fee month.
+    // Promotion fee changes apply from the effective month onward; earlier months keep their historical fee.
+    function getMonthlyFeeForMonth(student, monthIndex, year) {
+      const baseFee = Math.max(0, Number(student && student.monthlyFee) || 0);
+      const records = Array.isArray(student && student.feeHistory) ? student.feeHistory.slice() : [];
+      const feeEvents = (student && student.history || []).filter(h =>
+        h && (
+          (h.type === 'Promotion' && h.promotionEffectiveDate) ||
+          (h.type === 'Fee Change' && h.feeEffectiveDate)
+        ) && Number.isFinite(Number(h.newMonthlyFee))
+      );
+      feeEvents.forEach(h => {
+        const isPromotion = h.type === 'Promotion';
+        const effectiveFrom = isPromotion ? h.promotionEffectiveDate : h.feeEffectiveDate;
+        const eventId = isPromotion ? h.promotionBatchId : h.feeChangeId;
+        if (!records.some(r => eventId && (
+          (isPromotion && r.promotionBatchId === eventId) ||
+          (!isPromotion && r.feeChangeId === eventId)
+        ))) {
+          records.push({
+            effectiveFrom,
+            monthlyFee: Number(h.newMonthlyFee),
+            oldMonthlyFee: Number(h.oldMonthlyFee),
+            promotionBatchId: isPromotion ? eventId : null,
+            feeChangeId: isPromotion ? null : eventId
+          });
+        }
+      });
+      if (!records.length) return baseFee;
+
+      const sorted = records.filter(r => r && r.effectiveFrom && Number.isFinite(Number(r.monthlyFee)))
+        .sort((a,b) => String(a.effectiveFrom).localeCompare(String(b.effectiveFrom)));
+      if (!sorted.length) return baseFee;
+
+      let fee = Number(sorted[0].oldMonthlyFee);
+      if (!Number.isFinite(fee)) fee = baseFee;
+      const feeMonthStart = `${year}-${String(monthIndex + 1).padStart(2,'0')}-01`;
+      for (const record of sorted) {
+        const effectiveMonth = String(record.effectiveFrom).slice(0,7) + '-01';
+        if (feeMonthStart >= effectiveMonth) fee = Number(record.monthlyFee);
+        else break;
+      }
+      return Math.max(0, Number.isFinite(fee) ? fee : baseFee);
+    }
+
     function getMonthStatus(student, monthIndex, year) {
       const monthName = MONTH_NAMES[monthIndex];
       const key = formatMonthKey(monthName, year);
+      const feeAmount = getMonthlyFeeForMonth(student, monthIndex, year);
 
       const now = new Date();
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -3122,12 +3551,13 @@
           paidDate: paidOnDate,
           isDueNow: false,
           key,
+          feeAmount,
           maturityDate
         };
       }
 
       if ((student.exemptedMonths || []).includes(key)) {
-        return { status: 'EXEMPT', label: 'Exempt', isDueNow: false, key, maturityDate };
+        return { status: 'EXEMPT', label: 'Exempt', isDueNow: false, key, feeAmount, maturityDate };
       }
 
       // Months covered by a No Longer Attending period are non-billable.
@@ -3140,7 +3570,7 @@
         const returningMonth = returningDate && !isNaN(returningDate.getTime())
           ? new Date(returningDate.getFullYear(), returningDate.getMonth(), 1) : null;
         if (monthStart >= leavingMonth && (!returningMonth || monthStart < returningMonth)) {
-          return { status: 'NO_LONGER', label: 'No Longer', isDueNow: false, key, maturityDate };
+          return { status: 'NO_LONGER', label: 'No Longer', isDueNow: false, key, feeAmount, maturityDate };
         }
       }
 
@@ -3149,7 +3579,7 @@
       const admMonth = adm.getMonth();
 
       if (year < admYear || (year === admYear && monthIndex < admMonth)) {
-        return { status: 'PRE_ADMISSION', label: 'Pre-admission', isDueNow: false, key, maturityDate };
+        return { status: 'PRE_ADMISSION', label: 'Pre-admission', isDueNow: false, key, feeAmount, maturityDate };
       }
 
       if (startOfToday <= maturityDate) {
@@ -3158,6 +3588,7 @@
           label: `Due ${formatDateDMY(maturityDate)}`,
           isDueNow: false,
           key,
+          feeAmount,
           maturityDate
         };
       }
@@ -3167,6 +3598,7 @@
         label: 'Due Today',
         isDueNow: true,
         key,
+        feeAmount,
         maturityDate
       };
     }
@@ -3350,7 +3782,12 @@
         }
       }
 
-      const grossMaturedDue = maturedUnpaidMonthsCount * student.monthlyFee;
+      const grossMaturedDue = dueKeys.reduce((sum, key) => {
+        const parts = String(key).split(' ');
+        const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+        const year = Number(parts[1]);
+        return sum + (monthIndex >= 0 && year ? getMonthlyFeeForMonth(student, monthIndex, year) : (Number(student.monthlyFee) || 0));
+      }, 0);
       const advanceInWallet = student.advanceBalance || 0;
       let netDueToday = 0;
       let adjustedFromAdvance = 0;
@@ -3364,6 +3801,30 @@
       }
 
       let breakdownText = "";
+      let dueFeeGroups = [];
+      if (dueKeys.length) {
+        const groupMap = new Map();
+        dueKeys.forEach(key => {
+          const parts = String(key).split(' ');
+          const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+          const year = Number(parts[1]);
+          const fee = monthIndex >= 0 && year
+            ? getMonthlyFeeForMonth(student, monthIndex, year)
+            : (Number(student.monthlyFee) || 0);
+          const groupKey = String(fee);
+          if (!groupMap.has(groupKey)) groupMap.set(groupKey, { fee, count: 0, months: [], years: [] });
+          const group = groupMap.get(groupKey);
+          group.count++;
+          group.months.push(key);
+          if (year && !group.years.includes(year)) group.years.push(year);
+        });
+        dueFeeGroups = Array.from(groupMap.values()).sort((a,b) => {
+          const aOld = Math.min(...a.years);
+          const bOld = Math.min(...b.years);
+          return aOld - bOld;
+        });
+      }
+
       if (netDueToday === 0) {
         if (advanceInWallet > 0) {
           breakdownText = `All cleared • ₹${advanceInWallet} in Advance Wallet`;
@@ -3371,17 +3832,25 @@
           breakdownText = "All dues cleared as of today";
         }
       } else {
-        const fullM = Math.floor(netDueToday / student.monthlyFee);
-        const rem = netDueToday % student.monthlyFee;
-        if (fullM > 0 && rem > 0) {
-          breakdownText = `${fullM} month${fullM > 1 ? 's' : ''} and ${rem} rupees`;
-        } else if (fullM > 0 && rem === 0) {
-          breakdownText = `${fullM} month${fullM > 1 ? 's' : ''}`;
-        } else {
-          breakdownText = `${rem} rupees (partial fee)`;
-        }
+        const totalMonths = dueKeys.length;
+        const monthLabel = `${totalMonths} month${totalMonths === 1 ? '' : 's'}`;
+        const promotionYears = (student.history || [])
+          .filter(h => h && h.type === 'Promotion' && h.promotionEffectiveDate)
+          .map(h => Number(String(h.promotionEffectiveDate).slice(0,4)))
+          .filter(Number.isFinite);
+        const promotionYear = promotionYears.length ? Math.max(...promotionYears) : currentYear;
+        const feeDetail = dueFeeGroups.map(group => {
+          const label = group.years.length && Math.max(...group.years) < promotionYear
+            ? 'Previous year'
+            : (group.years.length && Math.min(...group.years) > promotionYear ? 'Upcoming year' : 'Current year');
+          return `${label}: ${group.count} month${group.count === 1 ? '' : 's'} {₹${group.fee}/month}`;
+        });
+        breakdownText = `${monthLabel}${feeDetail.length ? ` (${feeDetail.join('; ')})` : ''}`;
         if (adjustedFromAdvance > 0) {
           breakdownText += ` (₹${adjustedFromAdvance} adjusted from Advance)`;
+        }
+        if (netDueToday !== grossMaturedDue - adjustedFromAdvance) {
+          breakdownText += ` • Remaining ₹${netDueToday}`;
         }
       }
 
@@ -3392,9 +3861,22 @@
         adjustedFromAdvance,
         maturedUnpaidMonthsCount,
         dueKeys,
+        dueFeeGroups,
         breakdownText,
         isCleared: netDueToday === 0
       };
+    }
+
+
+    function showAppNotice(title, message, tone = 'info') {
+      const existing = document.getElementById('appNoticeModal');
+      if (existing) existing.remove();
+      const palette = tone === 'success' ? 'emerald' : tone === 'warning' ? 'amber' : 'indigo';
+      const wrap = document.createElement('div');
+      wrap.id = 'appNoticeModal';
+      wrap.className = 'fixed inset-0 z-[220] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4';
+      wrap.innerHTML = `<div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden border border-${palette}-100"><div class="bg-${palette}-600 text-white px-5 py-4 flex items-center gap-3"><span class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center text-xl">${tone === 'success' ? '✓' : tone === 'warning' ? '!' : 'i'}</span><h3 class="font-black">${escapeHTML(title)}</h3></div><div class="p-5"><p class="text-sm leading-relaxed text-slate-600">${escapeHTML(message)}</p><button type="button" onclick="document.getElementById('appNoticeModal')?.remove()" class="mt-5 w-full rounded-xl bg-slate-900 hover:bg-slate-800 text-white py-3 font-bold text-sm">OK</button></div></div>`;
+      document.body.appendChild(wrap);
     }
 
     // ==================== CALENDAR TILE CLICK (PAY / UNPAY) ====================
@@ -3454,15 +3936,16 @@
       document.getElementById('targetMonthKey').value = monthKey;
       document.getElementById('targetMonthTitle').innerText = monthKey;
       document.getElementById('targetMonthStudentName').innerText = `${s.name} (Roll: ${s.roll})`;
-      document.getElementById('targetMonthStandardFee').innerText = `₹${s.monthlyFee}`;
+      document.getElementById('targetMonthStandardFee').innerText = `₹${info.feeAmount}`;
       document.getElementById('targetMonthAvailAdvance').innerText = `₹${s.advanceBalance || 0}`;
       document.getElementById('targetMonthCollectorDisplay').innerText = getCurrentCollectorName();
       document.getElementById('targetMonthDate').value = new Date().toISOString().slice(0, 10);
       syncPaymentDatePicker('targetMonthDate', 'targetMonthDateDisplay');
 
       const availAdvance = s.advanceBalance || 0;
-      const suggestedAmount = Math.max(0, s.monthlyFee - availAdvance);
-      document.getElementById('targetMonthAmount').value = suggestedAmount > 0 ? suggestedAmount : s.monthlyFee;
+      const monthFee = Number(info.feeAmount || 0);
+      const suggestedAmount = Math.max(0, monthFee - availAdvance);
+      document.getElementById('targetMonthAmount').value = suggestedAmount > 0 ? suggestedAmount : monthFee;
       document.getElementById('targetMonthNote').value = `Fee payment for ${monthKey}`;
 
       calculateTargetMonthPreview();
@@ -3553,13 +4036,18 @@
       const amt = parseFloat(document.getElementById('targetMonthAmount').value) || 0;
       const availAdvance = s.advanceBalance || 0;
       const totalAvailable = amt + availAdvance;
+      const monthKey = document.getElementById('targetMonthKey').value;
+      const parts = String(monthKey).split(' ');
+      const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+      const year = Number(parts[1]);
+      const monthFee = monthIndex >= 0 && year ? getMonthlyFeeForMonth(s, monthIndex, year) : Number(s.monthlyFee || 0);
       const helpEl = document.getElementById('targetMonthPreviewHelp');
 
-      if (totalAvailable >= s.monthlyFee) {
-        const surplus = totalAvailable - s.monthlyFee;
+      if (totalAvailable >= monthFee) {
+        const surplus = totalAvailable - monthFee;
         helpEl.innerHTML = `✅ Clears <span class="font-bold text-emerald-700">${document.getElementById('targetMonthTitle').innerText}</span> in full.${surplus > 0 ? ` <span class="text-cyan-700 font-bold">+₹${surplus} surplus saved to Advance Wallet</span>.` : ''}`;
       } else {
-        const short = s.monthlyFee - totalAvailable;
+        const short = monthFee - totalAvailable;
         helpEl.innerHTML = `⚠️ Partial payment: ₹${short} will still remain due for this month.`;
       }
     }
@@ -3585,6 +4073,7 @@
       const mkIdx = MONTH_NAMES.indexOf(mkParts[0] || '');
       const mkYear = parseInt(mkParts[1], 10);
       const monthStatusBefore = (mkIdx >= 0 && !isNaN(mkYear)) ? getMonthStatus(s, mkIdx, mkYear) : null;
+      const monthFee = monthStatusBefore ? Number(monthStatusBefore.feeAmount || 0) : Number(s.monthlyFee || 0);
       const isEarlyPayment = monthStatusBefore && (monthStatusBefore.status === 'UPCOMING' || monthStatusBefore.status === 'PRE_ADMISSION');
 
       let isPartial = false;
@@ -3592,7 +4081,7 @@
         // Before due date: entire payment goes into Advance Wallet (Total Advance Held)
         // and month is marked paid if amount covers the fee (calendar shows Adv Paid).
         s.advanceBalance = (s.advanceBalance || 0) + amount;
-        if (amount >= s.monthlyFee || s.advanceBalance >= s.monthlyFee) {
+        if (amount >= monthFee || s.advanceBalance >= monthFee) {
           if (!s.paidMonths.includes(monthKey)) s.paidMonths.push(monthKey);
         } else {
           isPartial = true;
@@ -3600,9 +4089,9 @@
       } else {
         // Matured due month: cover fee from amount + wallet; leftover stays advance
         const totalAvailable = amount + s.advanceBalance;
-        if (totalAvailable >= s.monthlyFee) {
+        if (totalAvailable >= monthFee) {
           if (!s.paidMonths.includes(monthKey)) s.paidMonths.push(monthKey);
-          s.advanceBalance = totalAvailable - s.monthlyFee;
+          s.advanceBalance = totalAvailable - monthFee;
         } else {
           s.advanceBalance = totalAvailable;
           isPartial = true;
@@ -3650,37 +4139,41 @@
       }
     }
 
-    async function exemptTargetMonthDirect() {
+    let pendingExemption = null;
+    function exemptTargetMonthDirect() {
       const studentId = document.getElementById('targetMonthStudentId').value;
       const monthKey = document.getElementById('targetMonthKey').value;
-      const collector = getCurrentCollectorName();
       const s = students.find(item => item.id === studentId);
       if (!s) return;
+      pendingExemption = { studentId, monthKey };
+      document.getElementById('exemptStudentName').innerText = `${s.name} (Roll: ${s.roll})`;
+      document.getElementById('exemptMonthName').innerText = monthKey;
+      document.getElementById('exemptReason').value = 'Merit Scholarship / Concession';
+      openModal('customExemptionModal');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
 
-      const reason = prompt(`Enter reason for granting fee exemption for ${monthKey}:`, "Merit Scholarship / Concession");
-      if (!reason) return;
-
+    async function confirmCustomExemption(event) {
+      if (event) event.preventDefault();
+      if (!pendingExemption) return;
+      const reason = document.getElementById('exemptReason').value.trim();
+      if (!reason) return showAppNotice('Reason required', 'Please enter a reason for the fee exemption.', 'warning');
+      const { studentId, monthKey } = pendingExemption;
+      const s = students.find(item => item.id === studentId);
+      if (!s) return;
+      const collector = getCurrentCollectorName();
       if (!s.exemptedMonths) s.exemptedMonths = [];
       if (!s.exemptedMonths.includes(monthKey)) s.exemptedMonths.push(monthKey);
       s.paidMonths = (s.paidMonths || []).filter(k => k !== monthKey);
-
-      const log = {
-        amount: 0,
-        mode: 'Fee Exemption',
-        note: `Exemption for ${monthKey} (${reason})`,
-        collectedBy: collector,
-        date: new Date().toISOString(),
-        type: 'Exemption'
-      };
       if (!s.history) s.history = [];
-      s.history.unshift(log);
-
-      await logSystemActivity("Exemption", "Month Fee Exempted", `${monthKey} waived for ${s.name} (${reason})`);
-
+      s.history.unshift({ amount: 0, mode: 'Fee Exemption', note: `Exemption for ${monthKey} (${reason})`, collectedBy: collector, date: new Date().toISOString(), type: 'Exemption' });
+      await logSystemActivity('Exemption', 'Month Fee Exempted', `${monthKey} waived for ${s.name} (${reason}) by ${collector}`);
       await syncStudentToCloud(s);
+      pendingExemption = null;
+      closeModal('customExemptionModal');
       closeModal('clickMonthPayModal');
       if (selectedStudentIdForProfile === s.id) viewStudentProfile(s.id);
-      alert(`Month ${monthKey} exempted in cloud by ${collector} for ${s.name}.`);
+      showAppNotice('Fee exempted successfully', `${monthKey} exempted for ${s.name}. Reason: ${reason}`, 'success');
     }
 
     // ==================== DUE DETAILED BREAKDOWN MODAL ====================
@@ -4012,7 +4505,7 @@
     let calendarMonthSelectionActive = false;
     let calendarSelectedMonths = [];
     function toggleCalendarMonthSelection(studentId, monthIndex, year, card) {
-      if (!isMirajAdmin()) return;
+      if (!canUseCalendarMultiPayment()) return;
       const key = `${studentId}|${year}|${monthIndex}`;
       const pos = calendarSelectedMonths.findIndex(x => x.key === key);
       if (pos >= 0) calendarSelectedMonths.splice(pos, 1);
@@ -4032,30 +4525,56 @@
       document.getElementById('calendarMultiSelectBar')?.classList.add('hidden');
       document.getElementById('profCalendarGrid')?.querySelectorAll('[data-month-index]').forEach(tile => tile.classList.remove('ring-4','ring-indigo-500'));
     }
-    async function paySelectedCalendarMonths() {
-      if (!isMirajAdmin()) return alert('Access denied. Miraj account only.');
+    let pendingCalendarBulkPayment = null;
+    function paySelectedCalendarMonths() {
+      if (!canUseCalendarMultiPayment()) return alert('Access denied.');
       const st = students.find(x => x.id === selectedStudentIdForProfile);
       if (!st || !calendarSelectedMonths.length) return alert('Press and hold calendar months to select them first.');
       const valid = calendarSelectedMonths.filter(x => x.studentId === st.id && ['DUE','UPCOMING'].includes(getMonthStatus(st, x.monthIndex, x.year).status));
-      if (!valid.length) return alert('Select at least one unpaid/billable month. Paid and exempt months cannot be bulk-paid.');
-      const total = valid.length * Number(st.monthlyFee || 0);
-      if (!confirm(`Record full fee payments for ${valid.length} selected month(s) for ${st.name}?\nMonths: ${valid.map(x => x.monthKey).join(', ')}\nTotal: ₹${total}\nPayment mode: Cash. Continue?`)) return;
-      const date = new Date().toISOString(); st.history = st.history || []; st.paidMonths = st.paidMonths || [];
-      for (const item of valid) {
-        const status = getMonthStatus(st, item.monthIndex, item.year).status;
-        if (status === 'EXEMPT' || status === 'PAID' || status === 'PAID_ADVANCE') continue;
-        // Early (upcoming) months: add fee amount into Advance Held as well
-        const isEarly = status === 'UPCOMING' || status === 'PRE_ADMISSION';
-        if (isEarly) {
-          st.advanceBalance = (st.advanceBalance || 0) + Number(st.monthlyFee || 0);
-        }
+      if (!valid.length) return showAppNotice('No payable months selected', 'Select at least one unpaid/billable month. Paid and exempt months cannot be bulk-paid.', 'warning');
+      const total = valid.reduce((sum, x) => sum + getMonthlyFeeForMonth(st, x.monthIndex, x.year), 0);
+      pendingCalendarBulkPayment = { studentId: st.id, valid, total };
+      document.getElementById('bulkPayStudentName').innerText = `${st.name} (Roll: ${st.roll})`;
+      document.getElementById('bulkPayMonths').innerText = valid.map(x => x.monthKey).join(', ');
+      document.getElementById('bulkPayTotal').innerText = `₹${total.toLocaleString('en-IN')}`;
+      document.getElementById('bulkPayCollector').innerText = getCurrentCollectorName();
+      const today = new Date();
+      const iso = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+      document.getElementById('bulkPaymentDate').value = iso;
+      syncPaymentDatePicker('bulkPaymentDate','bulkPaymentDateDisplay');
+      document.getElementById('bulkPaymentMode').value = 'Cash';
+      openModal('calendarBulkPaymentModal');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    async function confirmCalendarBulkPayment(event) {
+      if (event) event.preventDefault();
+      if (!canUseCalendarMultiPayment()) return showAppNotice('Access denied', 'This action is not available for this account.', 'warning');
+      const pending = pendingCalendarBulkPayment;
+      if (!pending) return;
+      const st = students.find(x => x.id === pending.studentId);
+      const payDateISO = document.getElementById('bulkPaymentDate').value;
+      const mode = document.getElementById('bulkPaymentMode').value;
+      if (!st || !payDateISO) return showAppNotice('Payment date required', 'Please choose a valid payment date.', 'warning');
+      const date = paymentTimestampISO(payDateISO);
+      st.history = st.history || []; st.paidMonths = st.paidMonths || [];
+      let recorded = 0;
+      for (const item of pending.valid) {
+        const monthInfo = getMonthStatus(st, item.monthIndex, item.year);
+        const monthFee = Number(monthInfo.feeAmount || getMonthlyFeeForMonth(st, item.monthIndex, item.year) || 0);
+        if (!['DUE','UPCOMING'].includes(monthInfo.status)) continue;
+        const isEarly = monthInfo.status === 'UPCOMING' || monthInfo.status === 'PRE_ADMISSION';
+        if (isEarly) st.advanceBalance = (st.advanceBalance || 0) + monthFee;
         if (!st.paidMonths.includes(item.monthKey)) st.paidMonths.push(item.monthKey);
-        st.history.unshift({ amount: Number(st.monthlyFee || 0), mode: 'Cash', note: `Fees payment for ${item.monthKey}`, date, monthCovered: item.monthKey, collectedBy: getCurrentCollectorName(), type: 'Payment' });
+        st.history.unshift({ amount: monthFee, mode, note: `Fees payment for ${item.monthKey} (Calendar multi-select)`, date, monthCovered: item.monthKey, monthsCoveredList: [item.monthKey], collectedBy: getCurrentCollectorName(), type: 'Payment' });
+        recorded++;
       }
       await syncStudentToCloud(st);
-      await logSystemActivity('Payment', 'Multiple Calendar Months Paid', `${st.name} (#${st.roll}) • ${valid.map(x => x.monthKey).join(', ')} • Total ₹${total}`);
+      await logSystemActivity('Payment', 'Multiple Calendar Months Paid', `${st.name} (#${st.roll}) • ${pending.valid.map(x => x.monthKey).join(', ')} • Total ₹${pending.total} • ${mode} • ${isoDateToDMY(payDateISO)} • Collected by ${getCurrentCollectorName()}`);
+      pendingCalendarBulkPayment = null;
+      closeModal('calendarBulkPaymentModal');
       clearCalendarMonthSelection(); renderProfileModalContent(st); updateMetrics(); renderStudents();
-      alert(`Recorded ${valid.length} month(s), total ₹${total}.`);
+      showAppNotice('Payment recorded', `${recorded} month(s) recorded for ${st.name}. Total: ₹${pending.total.toLocaleString('en-IN')} • ${mode} • ${isoDateToDMY(payDateISO)}`, 'success');
     }
 
     function hasPartialPaymentForMonth(student, monthKey) {
@@ -4141,7 +4660,7 @@
         card.dataset.monthIndex = String(m);
         card.dataset.monthYear = String(year);
         card.onclick = () => { if (calendarMonthSelectionActive) toggleCalendarMonthSelection(student.id, m, year, card); else handleCalendarTileClick(student.id, m, year); };
-        if (isMirajAdmin()) {
+        if (canUseCalendarMultiPayment()) {
           let holdTimer = null; let held = false;
           const startHold = () => { held = false; holdTimer = setTimeout(() => { held = true; if (!calendarMonthSelectionActive) { calendarMonthSelectionActive = true; calendarSelectedMonths = []; } toggleCalendarMonthSelection(student.id, m, year, card); }, 550); };
           const cancelHold = () => { if (holdTimer) clearTimeout(holdTimer); };
@@ -4440,9 +4959,12 @@
       const amount = Math.round(dueInfo.netDueToday * 100) / 100;
       const monthCount = dueMonths.length;
       const monthsText = dueMonths.join(', ');
+      const breakdown = dueInfo.breakdownText || `${monthCount} মাস`;
+      const feeDetails = (dueInfo.dueFeeGroups || []).map(group =>
+        `• ${group.count} মাস × ₹${group.fee}/মাস = ₹${group.count * group.fee}`
+      ).join('\\n');
       const message = monthCount
-        ? `${s.name} এর ${monthCount} মাস (${monthsText}) এর মোট ${amount} টাকা টিউশন ফি বাকি আছে।
-   ~ *_Safollo Tuition Center_*`
+        ? `প্রিয় অভিভাবক,\\n${s.name} (${s.class}, Roll: ${s.roll})-এর মোট ${monthCount} মাসের টিউশন ফি বাকি আছে।\\n\\nবকেয়ার বিবরণ: ${breakdown}\\n${feeDetails ? feeDetails + '\\n' : ''}মোট বকেয়া: ₹${amount}\\nবকেয়া মাস: ${monthsText}\\n\\nঅনুগ্রহ করে দ্রুত ফি জমা দেওয়ার ব্যবস্থা করবেন।\\n~ *_Safollo Tuition Center_*`
         : `${s.name} এর বর্তমানে কোনো মাসের টিউশন ফি বাকি নেই।`;
       window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
     }
@@ -5776,5 +6298,32 @@
       checkNetworkStatus();
     });
   </script>
+
+  <!-- Custom calendar multi-payment details -->
+  <div id="calendarBulkPaymentModal" class="hidden fixed inset-0 z-[180] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div class="bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-4 text-white flex items-center justify-between"><div><h3 class="font-black text-lg">Multiple Month Payment</h3><p class="text-xs text-emerald-100">Confirm payment details</p></div><button type="button" onclick="closeModal('calendarBulkPaymentModal')" class="text-white text-2xl">×</button></div>
+      <form onsubmit="confirmCalendarBulkPayment(event)" class="p-5 space-y-4">
+        <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-3"><p id="bulkPayStudentName" class="font-bold text-emerald-900 text-sm"></p><p id="bulkPayMonths" class="text-xs text-slate-600 mt-1"></p><p id="bulkPayTotal" class="text-2xl font-black text-emerald-700 mt-2"></p></div>
+        <div><label class="block text-xs font-bold text-slate-600 mb-1">Payment Date</label><div class="relative"><input type="text" id="bulkPaymentDateDisplay" readonly placeholder="DD/MM/YYYY" class="w-full rounded-xl border border-slate-200 px-3 py-3 pr-10 text-sm pointer-events-none"><span class="absolute right-3 top-3 text-slate-400 pointer-events-none">▦</span><input type="date" id="bulkPaymentDate" required onchange="syncPaymentDatePicker('bulkPaymentDate','bulkPaymentDateDisplay')" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"></div></div>
+        <div><label class="block text-xs font-bold text-slate-600 mb-1">Payment Method</label><select id="bulkPaymentMode" class="w-full rounded-xl border border-slate-200 px-3 py-3 bg-white text-sm"><option value="Cash">Cash</option><option value="UPI">UPI</option></select></div>
+        <p class="text-[11px] text-slate-500">Collected by: <strong id="bulkPayCollector"></strong></p>
+        <button type="submit" class="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-3 font-black">Confirm Multiple Payment</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Custom fee exemption popup -->
+  <div id="customExemptionModal" class="hidden fixed inset-0 z-[190] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden border border-violet-100">
+      <div class="bg-gradient-to-r from-violet-700 to-indigo-700 px-5 py-4 text-white flex items-center justify-between"><div class="flex items-center gap-2"><span class="text-xl">✦</span><div><h3 class="font-black">Fee Exemption</h3><p class="text-xs text-violet-100">Grant a monthly fee waiver</p></div></div><button type="button" onclick="closeModal('customExemptionModal')" class="text-white text-2xl">×</button></div>
+      <form onsubmit="confirmCustomExemption(event)" class="p-5 space-y-4">
+        <div class="rounded-xl bg-violet-50 border border-violet-100 p-3"><p id="exemptStudentName" class="font-bold text-violet-900 text-sm"></p><p id="exemptMonthName" class="text-xs text-violet-700 mt-1"></p></div>
+        <div><label for="exemptReason" class="block text-xs font-bold text-slate-600 mb-1">Reason for Exemption</label><textarea id="exemptReason" rows="3" required class="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm focus:ring-2 focus:ring-violet-400 outline-none" placeholder="e.g. Scholarship, financial concession..."></textarea></div>
+        <div class="flex gap-2"><button type="button" onclick="closeModal('customExemptionModal')" class="flex-1 rounded-xl bg-slate-100 text-slate-700 py-3 font-bold text-sm">Cancel</button><button type="submit" class="flex-1 rounded-xl bg-violet-600 hover:bg-violet-700 text-white py-3 font-bold text-sm">Confirm Exemption</button></div>
+      </form>
+    </div>
+  </div>
+
 </body>
 </html>
