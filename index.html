@@ -1117,9 +1117,9 @@
                 <tr>
                   <th class="py-2.5 px-3">Date & Time</th>
                   <th class="py-2.5 px-3">Amount</th>
+                  <th class="py-2.5 px-3">Remarks & Month Covered</th>
                   <th class="py-2.5 px-3">Collected By</th>
                   <th class="py-2.5 px-3">Mode</th>
-                  <th class="py-2.5 px-3">Remarks & Month Covered</th>
                 </tr>
               </thead>
               <tbody id="profHistoryTable" class="divide-y divide-slate-100"></tbody>
@@ -1141,7 +1141,7 @@
     </div>
   </div>
 
-<div id="actionConfirmModal" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[90] flex items-center justify-center p-4"><div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden"><div id="actionConfirmHeader" class="px-6 py-5 bg-gradient-to-r from-indigo-700 to-violet-700 text-white"><h3 id="actionConfirmTitle" class="font-black text-lg">Confirm action</h3><p id="actionConfirmSubtitle" class="text-xs text-white/80">Slide to unlock confirmation</p></div><div class="p-6 space-y-4"><div id="noLongerDateWrap" class="hidden"><label id="attendanceDateLabel" class="block text-xs font-bold uppercase text-slate-600 mb-1">Not attending from which date?</label><input id="noLongerDateInput" type="date" class="w-full rounded-xl border border-slate-300 px-3 py-2.5"><p class="text-[11px] text-slate-500 mt-1">Date is saved to the server and shown on the fee calendar.</p></div><p id="actionConfirmMessage" class="text-sm font-semibold text-slate-700"></p><div id="confirmSliderTrack" class="confirm-slider-track" tabindex="0"><div id="confirmSliderFill" class="confirm-slider-fill"></div><div id="confirmSliderKnob" class="confirm-slider-knob">»</div><span id="confirmSliderLabel" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-slate-500 pointer-events-none pl-10">SLIDE RIGHT TO CONFIRM</span></div><p id="confirmSliderHint" class="text-[10px] text-slate-400 text-center">Drag the round button all the way right</p><div id="actionConfirmButtons" class="hidden grid-cols-2 gap-3"><button onclick="cancelActionConfirmation()" class="rounded-xl border p-3 font-bold">Cancel</button><button id="actionConfirmOkBtn" onclick="executeConfirmedAction()" class="rounded-xl bg-indigo-600 text-white p-3 font-extrabold">OK, Confirm</button></div></div></div></div>
+<div id="actionConfirmModal" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[90] flex items-center justify-center p-4"><div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden"><div id="actionConfirmHeader" class="relative px-6 py-5 pr-14 bg-gradient-to-r from-indigo-700 to-violet-700 text-white"><button type="button" onclick="cancelActionConfirmation()" aria-label="Close popup" class="absolute right-4 top-4 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white text-2xl leading-none">×</button><h3 id="actionConfirmTitle" class="font-black text-lg">Confirm action</h3><p id="actionConfirmSubtitle" class="text-xs text-white/80">Slide to unlock confirmation</p></div><div class="p-6 space-y-4"><div id="noLongerDateWrap" class="hidden"><label id="attendanceDateLabel" class="block text-xs font-bold uppercase text-slate-600 mb-1">Not attending from which date?</label><input id="noLongerDateInput" type="date" class="w-full rounded-xl border border-slate-300 px-3 py-2.5"><p class="text-[11px] text-slate-500 mt-1">Date is saved to the server and shown on the fee calendar.</p></div><p id="actionConfirmMessage" class="text-sm font-semibold text-slate-700"></p><div id="confirmSliderTrack" class="confirm-slider-track" tabindex="0"><div id="confirmSliderFill" class="confirm-slider-fill"></div><div id="confirmSliderKnob" class="confirm-slider-knob">»</div><span id="confirmSliderLabel" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-slate-500 pointer-events-none pl-10">SLIDE RIGHT TO CONFIRM</span></div><p id="confirmSliderHint" class="text-[10px] text-slate-400 text-center">Drag the round button all the way right</p><div id="actionConfirmButtons" class="hidden grid-cols-2 gap-3"><button onclick="cancelActionConfirmation()" class="rounded-xl border p-3 font-bold">Cancel</button><button id="actionConfirmOkBtn" onclick="executeConfirmedAction()" class="rounded-xl bg-indigo-600 text-white p-3 font-extrabold">OK, Confirm</button></div></div></div></div>
   <!-- ==================== MODAL: MANAGE PAID / ADVANCE MONTH ==================== -->
   <div id="managePaidMonthModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden animate-fade-in">
@@ -4075,6 +4075,7 @@
       const monthStatusBefore = (mkIdx >= 0 && !isNaN(mkYear)) ? getMonthStatus(s, mkIdx, mkYear) : null;
       const monthFee = monthStatusBefore ? Number(monthStatusBefore.feeAmount || 0) : Number(s.monthlyFee || 0);
       const isEarlyPayment = monthStatusBefore && (monthStatusBefore.status === 'UPCOMING' || monthStatusBefore.status === 'PRE_ADMISSION');
+      const advanceBeforePayment = Number(s.advanceBalance || 0);
 
       let isPartial = false;
       if (isEarlyPayment) {
@@ -4106,6 +4107,8 @@
         monthCovered: monthKey,
         monthsCoveredList: [monthKey],
         isPartial,
+        advanceApplied: !!isEarlyPayment,
+        advanceDelta: Number(s.advanceBalance || 0) - advanceBeforePayment,
         collectedBy: collector,
         type: 'Payment'
       };
@@ -4462,18 +4465,18 @@
           const collector = h.collectedBy || "Miraj";
           const row = document.createElement('tr');
           row.className = isExempt ? "bg-violet-50/50 hover:bg-violet-50" : "hover:bg-slate-50";
+          const coveredMonth = h.monthCovered || (Array.isArray(h.monthsCoveredList) ? h.monthsCoveredList[0] : '');
+          const rawRemark = String(h.note || '').replace(/\s*\(Calendar multi-select\)/ig, '').trim();
+          const remarkWithoutMonth = coveredMonth ? rawRemark.replace(coveredMonth, '').replace(/\s+/g, ' ').trim() : rawRemark;
+          const remarkHTML = `${remarkWithoutMonth ? `<span>${escapeHTML(remarkWithoutMonth)}</span>` : ''}${coveredMonth ? ` <span class="inline-flex items-center rounded-md bg-amber-100 text-amber-900 border border-amber-200 px-2 py-0.5 font-extrabold text-[11px]">${escapeHTML(coveredMonth)}</span>` : ''}`;
           row.innerHTML = `
-            <td class="py-2 px-3 text-slate-600 font-medium">${formatDateTimeDMY(h.date)}</td>
-            <td class="py-2 px-3 font-bold ${isExempt ? 'text-violet-700' : (Number(h.amount) < 0 ? 'text-rose-600' : 'text-emerald-700')}">
+            <td class="py-2 px-3 text-slate-600 font-medium whitespace-nowrap">${formatDateTimeDMY(h.date)}</td>
+            <td class="py-2 px-3 font-bold whitespace-nowrap ${isExempt ? 'text-violet-700' : (Number(h.amount) < 0 ? 'text-rose-600' : 'text-emerald-700')}">
               ${isExempt ? 'WAIVED' : (Number(h.amount) < 0 ? `-₹${Math.abs(h.amount)}` : `₹${h.amount}`)}
             </td>
-            <td class="py-2 px-3">
-              <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-100 text-indigo-800">
-                ${collector}
-              </span>
-            </td>
-            <td class="py-2 px-3 text-slate-600">${h.mode}</td>
-            <td class="py-2 px-3 text-slate-500">${h.note || '-'} ${isMirajAdmin() ? `<button type="button" onclick="deleteIndividualLedgerEntry('${s.id}', ${s.history.indexOf(h)})" class="ml-2 text-rose-600 font-bold hover:text-rose-800">Delete</button>` : ''}</td>
+            <td class="py-2 px-3 text-slate-600 min-w-[10rem]">${remarkHTML || '<span class="text-slate-400">-</span>'} ${isMirajAdmin() ? `<button type="button" onclick="requestLedgerDelete('${s.id}', ${s.history.indexOf(h)})" class="ml-2 text-rose-600 font-bold hover:text-rose-800">Delete</button>` : ''}</td>
+            <td class="py-2 px-3"><span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-100 text-indigo-800">${escapeHTML(collector)}</span></td>
+            <td class="py-2 px-3 text-slate-600">${escapeHTML(h.mode || '-')}</td>
           `;
           historyTbody.appendChild(row);
         });
@@ -4481,17 +4484,71 @@
       lucide.createIcons();
     }
 
-    async function deleteIndividualLedgerEntry(studentId, entryIndex) {
-      if (!isMirajAdmin()) return alert('Access denied. Miraj account only.');
+    let pendingLedgerDelete = null;
+    function requestLedgerDelete(studentId, entryIndex) {
+      if (!isMirajAdmin()) return showAppNotice('Access denied', 'Only Miraj can delete ledger entries.', 'warning');
       const st = students.find(x => x.id === studentId);
-      if (!st || !Array.isArray(st.history) || !st.history[entryIndex]) return alert('Ledger entry not found. Refresh and try again.');
-      const entry = st.history[entryIndex];
-      if (!confirm(`Delete this ledger entry for ${st.name}?\nAmount: ₹${entry.amount || 0}\nMonth: ${entry.monthCovered || entry.note || 'Not specified'}\nThis cannot be undone.`)) return;
-      st.history.splice(entryIndex, 1);
-      // Keep paidMonths/status unchanged; remove only the ledger detail, not the payment action.
+      const entry = st && st.history && st.history[entryIndex];
+      if (!entry) return showAppNotice('Entry not found', 'Refresh the student ledger and try again.', 'warning');
+      pendingLedgerDelete = { studentId, entryIndex };
+      document.getElementById('ledgerDeleteStudent').innerText = `${st.name} (Roll: ${st.roll})`;
+      document.getElementById('ledgerDeleteAmount').innerText = `₹${Number(entry.amount || 0).toLocaleString('en-IN')}`;
+      document.getElementById('ledgerDeleteMonth').innerText = entry.monthCovered || entry.note || 'Not specified';
+      document.getElementById('ledgerDeleteConfirmChoices').classList.add('hidden');
+      document.getElementById('ledgerDeleteConfirmChoices').classList.remove('grid');
+      document.getElementById('ledgerDeleteSliderTrack').classList.remove('hidden');
+      document.getElementById('ledgerDeleteSliderHint').classList.remove('hidden');
+      openModal('ledgerDeleteModal');
+      requestAnimationFrame(resetLedgerDeleteSlider);
+    }
+    function resetLedgerDeleteSlider() {
+      const track=document.getElementById('ledgerDeleteSliderTrack'), knob=document.getElementById('ledgerDeleteSliderKnob');
+      if(!track||!knob)return;
+      document.getElementById('ledgerDeleteSliderFill').style.width='0';
+      knob.style.left=(track.clientWidth-knob.offsetWidth-4)+'px';
+      document.getElementById('ledgerDeleteSliderLabel').innerText='SLIDE LEFT TO DELETE';
+      document.getElementById('ledgerDeleteSliderHint').innerText='Drag the button from right to left';
+    }
+    function closeLedgerDeleteModal(){ pendingLedgerDelete=null; closeModal('ledgerDeleteModal'); }
+    function confirmLedgerDeleteAfterSlide(){
+      if(!isMirajAdmin()) return showAppNotice('Access denied','Only Miraj can delete ledger entries.','warning');
+      if(!pendingLedgerDelete)return;
+      document.getElementById('ledgerDeleteSliderTrack').classList.add('hidden');
+      document.getElementById('ledgerDeleteSliderHint').classList.add('hidden');
+      document.getElementById('ledgerDeleteConfirmChoices').classList.remove('hidden');
+      document.getElementById('ledgerDeleteConfirmChoices').classList.add('grid');
+    }
+    function cancelLedgerDeleteConfirmation(){
+      document.getElementById('ledgerDeleteConfirmChoices').classList.add('hidden');
+      document.getElementById('ledgerDeleteConfirmChoices').classList.remove('grid');
+      document.getElementById('ledgerDeleteSliderTrack').classList.remove('hidden');
+      document.getElementById('ledgerDeleteSliderHint').classList.remove('hidden');
+      resetLedgerDeleteSlider();
+    }
+    async function executeLedgerDeleteConfirmed(){
+      if(!isMirajAdmin()) return showAppNotice('Access denied','Only Miraj can delete ledger entries.','warning');
+      if(!pendingLedgerDelete)return;
+      const {studentId,entryIndex}=pendingLedgerDelete;
+      const st=students.find(x=>x.id===studentId);
+      if(!st||!Array.isArray(st.history)||!st.history[entryIndex]) return closeLedgerDeleteModal();
+      const entry=st.history[entryIndex];
+      const covered=[entry.monthCovered,...(Array.isArray(entry.monthsCoveredList)?entry.monthsCoveredList:[])].filter(Boolean);
+      const isPayment=entry.type==='Payment'||(!entry.type&&Number(entry.amount)>0&&covered.length>0);
+      if(isPayment){
+        if(Number.isFinite(Number(entry.advanceDelta))) st.advanceBalance=Math.max(0,Number(st.advanceBalance||0)-Number(entry.advanceDelta||0));
+        st.paidMonths=Array.isArray(st.paidMonths)?st.paidMonths:[];
+        covered.forEach(monthKey=>{
+          const anotherFullPayment=st.history.some((other,i)=>i!==entryIndex&&(other.type==='Payment'||(!other.type&&Number(other.amount)>0))&&[other.monthCovered,...(Array.isArray(other.monthsCoveredList)?other.monthsCoveredList:[])].includes(monthKey)&&!other.isPartial);
+          const anotherPartial=st.history.some((other,i)=>i!==entryIndex&&other.type==='Payment'&&other.isPartial&&[other.monthCovered,...(Array.isArray(other.monthsCoveredList)?other.monthsCoveredList:[])].includes(monthKey));
+          if(!anotherFullPayment&&!anotherPartial) st.paidMonths=st.paidMonths.filter(k=>k!==monthKey);
+        });
+      }
+      st.history.splice(entryIndex,1);
       await syncStudentToCloud(st);
-      await logSystemActivity('Delete', 'Individual Ledger Entry Deleted', `Deleted ledger entry for ${st.name} (#${st.roll})`);
+      await logSystemActivity('Delete','Individual Ledger Entry Deleted',`Deleted ledger entry for ${st.name} (#${st.roll})${isPayment?' and removed its calendar payment mark':''}`);
+      closeLedgerDeleteModal();
       renderProfileModalContent(st); updateMetrics(); renderStudents();
+      showAppNotice('Ledger entry deleted',isPayment?'The related payment mark has also been removed from the fee calendar.':'The selected ledger entry was deleted.','success');
     }
 
     function viewStudentProfile(id) {
@@ -4564,9 +4621,10 @@
         const monthFee = Number(monthInfo.feeAmount || getMonthlyFeeForMonth(st, item.monthIndex, item.year) || 0);
         if (!['DUE','UPCOMING'].includes(monthInfo.status)) continue;
         const isEarly = monthInfo.status === 'UPCOMING' || monthInfo.status === 'PRE_ADMISSION';
-        if (isEarly) st.advanceBalance = (st.advanceBalance || 0) + monthFee;
+        const advanceBefore = Number(st.advanceBalance || 0);
+        if (isEarly) st.advanceBalance = advanceBefore + monthFee;
         if (!st.paidMonths.includes(item.monthKey)) st.paidMonths.push(item.monthKey);
-        st.history.unshift({ amount: monthFee, mode, note: `Fees payment for ${item.monthKey} (Calendar multi-select)`, date, monthCovered: item.monthKey, monthsCoveredList: [item.monthKey], collectedBy: getCurrentCollectorName(), type: 'Payment' });
+        st.history.unshift({ amount: monthFee, mode, note: `Fees payment for ${item.monthKey}`, date, monthCovered: item.monthKey, monthsCoveredList: [item.monthKey], advanceApplied: isEarly, advanceDelta: Number(st.advanceBalance || 0) - advanceBefore, collectedBy: getCurrentCollectorName(), type: 'Payment' });
         recorded++;
       }
       await syncStudentToCloud(st);
@@ -4691,14 +4749,15 @@
       el('actionConfirmButtons').classList.add('hidden'); el('actionConfirmButtons').classList.remove('grid');
       el('confirmSliderTrack').classList.remove('armed'); el('confirmSliderFill').style.width='0';
       el('confirmSliderKnob').style.left='4px'; el('confirmSliderLabel').innerText='SLIDE RIGHT TO CONFIRM';
-      if(action==='remove'){el('actionConfirmHeader').className='px-6 py-5 bg-gradient-to-r from-rose-700 to-red-600 text-white';el('actionConfirmTitle').innerText='Remove Student';el('actionConfirmSubtitle').innerText='Permanent action • confirmation required';el('actionConfirmMessage').innerText=`Permanently remove ${st.name} and their student record?`;el('actionConfirmOkBtn').className='rounded-xl bg-rose-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Remove Student';}
-      else if(action==='noLonger'){el('actionConfirmHeader').className='px-6 py-5 bg-gradient-to-r from-amber-600 to-orange-500 text-white';el('actionConfirmTitle').innerText='Mark as No Longer Attending';el('actionConfirmSubtitle').innerText='Keep history • update fee calendar';el('actionConfirmMessage').innerText=`Mark ${st.name} as no longer attending from the selected date?`;el('actionConfirmOkBtn').className='rounded-xl bg-amber-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Mark No Longer';}
-      else {el('actionConfirmHeader').className='px-6 py-5 bg-gradient-to-r from-emerald-700 to-teal-600 text-white';el('actionConfirmTitle').innerText='Restore Student';el('actionConfirmSubtitle').innerText='Return student to active status';el('actionConfirmMessage').innerText=`Restore ${st.name} as an attending student?`;el('actionConfirmOkBtn').className='rounded-xl bg-emerald-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Restore';}
+      if(action==='remove'){el('actionConfirmHeader').className='relative px-6 py-5 pr-14 bg-gradient-to-r from-rose-700 to-red-600 text-white';el('actionConfirmTitle').innerText='Remove Student';el('actionConfirmSubtitle').innerText='Permanent action • confirmation required';el('actionConfirmMessage').innerText=`Permanently remove ${st.name} and their student record?`;el('actionConfirmOkBtn').className='rounded-xl bg-rose-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Remove Student';}
+      else if(action==='noLonger'){el('actionConfirmHeader').className='relative px-6 py-5 pr-14 bg-gradient-to-r from-amber-600 to-orange-500 text-white';el('actionConfirmTitle').innerText='Mark as No Longer Attending';el('actionConfirmSubtitle').innerText='Keep history • update fee calendar';el('actionConfirmMessage').innerText=`Mark ${st.name} as no longer attending from the selected date?`;el('actionConfirmOkBtn').className='rounded-xl bg-amber-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Mark No Longer';}
+      else {el('actionConfirmHeader').className='relative px-6 py-5 pr-14 bg-gradient-to-r from-emerald-700 to-teal-600 text-white';el('actionConfirmTitle').innerText='Restore Student';el('actionConfirmSubtitle').innerText='Return student to active status';el('actionConfirmMessage').innerText=`Restore ${st.name} as an attending student?`;el('actionConfirmOkBtn').className='rounded-xl bg-emerald-600 text-white p-3 font-extrabold';el('actionConfirmOkBtn').innerText='Yes, Restore';}
       el('actionConfirmModal').classList.remove('hidden');
     }
     function cancelActionConfirmation(){pendingStudentAction=null;sliderArmed=false;document.getElementById('actionConfirmModal').classList.add('hidden');}
     function armActionConfirmation(){sliderArmed=true;const t=document.getElementById('confirmSliderTrack');t.classList.add('armed');document.getElementById('confirmSliderFill').style.width='100%';document.getElementById('confirmSliderKnob').style.left=(t.clientWidth-52)+'px';document.getElementById('confirmSliderLabel').innerText='CONFIRMATION UNLOCKED';document.getElementById('confirmSliderHint').innerText='Choose Cancel or OK to continue';document.getElementById('actionConfirmButtons').classList.remove('hidden');document.getElementById('actionConfirmButtons').classList.add('grid');}
     (function(){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('confirmSliderTrack'),k=document.getElementById('confirmSliderKnob');if(!t||!k)return;let drag=false,x0=0,l0=4;const move=x=>{if(!drag||sliderArmed)return;const max=t.clientWidth-k.offsetWidth-4;const left=Math.max(4,Math.min(max,l0+x-x0));k.style.left=left+'px';document.getElementById('confirmSliderFill').style.width=(left+k.offsetWidth)+'px';if(left>=max-3){drag=false;armActionConfirmation();}};k.addEventListener('pointerdown',e=>{if(sliderArmed)return;drag=true;x0=e.clientX;l0=parseFloat(k.style.left)||4;k.setPointerCapture(e.pointerId);e.preventDefault();});k.addEventListener('pointermove',e=>move(e.clientX));k.addEventListener('pointerup',()=>drag=false);t.addEventListener('keydown',e=>{if(!sliderArmed&&['ArrowRight','End',' '].includes(e.key)){e.preventDefault();armActionConfirmation();}});});})();
+    (function(){document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('ledgerDeleteSliderTrack'),k=document.getElementById('ledgerDeleteSliderKnob');if(!t||!k)return;let drag=false,x0=0,l0=0;const reset=()=>{k.style.left=(t.clientWidth-k.offsetWidth-4)+'px';document.getElementById('ledgerDeleteSliderFill').style.width='0';};const move=x=>{if(!drag)return;const max=t.clientWidth-k.offsetWidth-4;const left=Math.max(4,Math.min(max,l0+x-x0));k.style.left=left+'px';const progress=max-left;document.getElementById('ledgerDeleteSliderFill').style.width=(progress+k.offsetWidth)+'px';if(left<=4){drag=false;document.getElementById('ledgerDeleteSliderLabel').innerText='SLIDE COMPLETE';document.getElementById('ledgerDeleteSliderHint').innerText='Choose No or Yes to continue';confirmLedgerDeleteAfterSlide();}};k.addEventListener('pointerdown',e=>{drag=true;x0=e.clientX;l0=parseFloat(k.style.left)||t.clientWidth-k.offsetWidth-4;k.setPointerCapture(e.pointerId);e.preventDefault();});k.addEventListener('pointermove',e=>move(e.clientX));k.addEventListener('pointerup',()=>{if(drag){drag=false;reset();}});k.addEventListener('pointercancel',()=>{drag=false;reset();});const modal=document.getElementById('ledgerDeleteModal');new MutationObserver(()=>{if(!modal.classList.contains('hidden'))reset();}).observe(modal,{attributes:true,attributeFilter:['class']});});})();
     async function executeConfirmedAction(){
       if(!pendingStudentAction||!sliderArmed)return;
       const {action,studentId}=pendingStudentAction;const st=students.find(x=>x.id===studentId);if(!st)return cancelActionConfirmation();
@@ -6298,6 +6357,29 @@
       checkNetworkStatus();
     });
   </script>
+
+  <div id="ledgerDeleteModal" class="hidden fixed inset-0 z-[220] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-white shadow-2xl overflow-hidden border border-rose-100">
+      <div class="relative bg-gradient-to-r from-rose-700 to-red-600 px-5 py-4 pr-14 text-white">
+        <button type="button" onclick="closeLedgerDeleteModal()" aria-label="Close delete popup" class="absolute right-4 top-3 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white text-2xl leading-none">×</button>
+        <h3 class="font-black text-lg">Delete Ledger Entry</h3><p class="text-xs text-rose-100">Miraj admin confirmation required</p>
+      </div>
+      <div class="p-5 space-y-3">
+        <div class="rounded-xl bg-rose-50 border border-rose-100 p-3 text-sm"><p id="ledgerDeleteStudent" class="font-bold text-slate-800"></p><div class="mt-2 flex justify-between"><span class="text-slate-500">Amount</span><strong id="ledgerDeleteAmount" class="text-rose-700"></strong></div><div class="mt-1"><span class="text-slate-500">Month / Remarks: </span><strong id="ledgerDeleteMonth" class="text-slate-800"></strong></div></div>
+        <p class="text-xs text-slate-600">Deleting a payment entry also removes its paid mark from the Fee Calendar and reverses its recorded advance-wallet change.</p>
+        <div id="ledgerDeleteSliderTrack" class="relative h-14 rounded-full border border-rose-200 bg-rose-50 overflow-hidden select-none" style="touch-action:pan-y">
+          <div id="ledgerDeleteSliderFill" class="absolute inset-y-0 right-0 w-0 bg-gradient-to-l from-rose-600 to-red-500"></div>
+          <span id="ledgerDeleteSliderLabel" class="absolute inset-0 flex items-center justify-center text-xs font-extrabold text-rose-700 pointer-events-none">SLIDE LEFT TO DELETE</span>
+          <button id="ledgerDeleteSliderKnob" type="button" class="absolute top-1 right-1 w-12 h-12 rounded-full bg-white text-rose-700 shadow-md border border-rose-200 text-xl font-black z-10">«</button>
+        </div>
+        <p id="ledgerDeleteSliderHint" class="text-[10px] text-slate-400 text-center">Drag the button from right to left</p>
+        <div id="ledgerDeleteConfirmChoices" class="hidden grid-cols-2 gap-3 pt-1">
+          <button type="button" onclick="cancelLedgerDeleteConfirmation()" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 p-3 font-bold">No</button>
+          <button type="button" onclick="executeLedgerDeleteConfirmed()" class="rounded-xl bg-rose-600 hover:bg-rose-700 text-white p-3 font-extrabold">Yes, Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Custom calendar multi-payment details -->
   <div id="calendarBulkPaymentModal" class="hidden fixed inset-0 z-[180] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
