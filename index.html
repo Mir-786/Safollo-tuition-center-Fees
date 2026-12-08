@@ -4450,7 +4450,40 @@
         dueAmountEl.className = "text-2xl font-black mt-0.5 text-rose-600";
         dueAmountEl.innerText = `₹${dueInfo.netDueToday}`;
         dueTextEl.className = "text-xs font-bold text-rose-800 mt-1";
-        dueTextEl.innerHTML = `⚠️ Due Today: <span class="underline">${dueInfo.breakdownText}</span>`;
+        // Profile display: hide the fee/year breakdown when every outstanding
+        // month belongs to the current year. Show historical season fees only
+        // when at least one previous-year month is still due.
+        const profileDueKeys = Array.isArray(dueInfo.dueKeys) ? dueInfo.dueKeys : [];
+        const profileCurrentYear = new Date().getFullYear();
+        const profilePreviousYearKeys = profileDueKeys.filter(key => {
+          const year = Number(String(key).split(' ')[1]);
+          return Number.isFinite(year) && year < profileCurrentYear;
+        });
+        let profileDueSummary = `${profileDueKeys.length || dueInfo.maturedUnpaidMonthsCount || 1} month${(profileDueKeys.length || dueInfo.maturedUnpaidMonthsCount || 1) === 1 ? '' : 's'}`;
+        if (profilePreviousYearKeys.length) {
+          const seasonGroups = new Map();
+          profileDueKeys.forEach(key => {
+            const parts = String(key).split(' ');
+            const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+            const year = Number(parts[1]);
+            const fee = monthIndex >= 0 && Number.isFinite(year)
+              ? getMonthlyFeeForMonth(s, monthIndex, year)
+              : (Number(s.monthlyFee) || 0);
+            const season = Number.isFinite(year) && year < profileCurrentYear
+              ? 'Previous Year'
+              : Number.isFinite(year) && year > profileCurrentYear
+                ? 'Upcoming Year'
+                : 'Current year';
+            const groupKey = `${season}|${fee}`;
+            if (!seasonGroups.has(groupKey)) seasonGroups.set(groupKey, { season, fee, count: 0 });
+            seasonGroups.get(groupKey).count++;
+          });
+          const details = Array.from(seasonGroups.values()).map(group =>
+            `${group.season}: ${group.count} month${group.count === 1 ? '' : 's'} {₹${group.fee}/month}`
+          );
+          profileDueSummary += ` (${details.join('; ')})`;
+        }
+        dueTextEl.innerHTML = `⚠️ Due Today: <span class="underline">${profileDueSummary}</span>`;
       }
 
       renderProfileCalendar(s, activeProfileCalendarYear);
@@ -5408,6 +5441,9 @@
     // ==================== TABLE RENDERING ====================
     function renderStudents() {
       const search = document.getElementById('searchInput').value.toLowerCase().trim();
+      // Comma-separated search terms are treated as OR conditions, so multiple
+      // student names can be searched together (e.g. "Rahul, Riya, Amit").
+      const searchTerms = search.split(',').map(term => term.trim()).filter(Boolean);
       const activeStudentCount = students.reduce((n, st) => n + (!st.noLongerAttending ? 1 : 0), 0);
       const filterClass = document.getElementById('filterClass').value;
       const filterStatus = document.getElementById('filterStatus').value;
@@ -5468,9 +5504,14 @@
       tbody.innerHTML = '';
 
       const filtered = students.filter(s => {
-        const matchesSearch = s.name.toLowerCase().includes(search) || 
-                              s.roll.toLowerCase().includes(search) || 
-                              (s.phone && s.phone.includes(search));
+        const searchableName = String(s.name || '').toLowerCase();
+        const searchableRoll = String(s.roll ?? '').toLowerCase();
+        const searchablePhone = String(s.phone || '').toLowerCase();
+        const matchesSearch = searchTerms.length === 0 || searchTerms.some(term =>
+          searchableName.includes(term) ||
+          searchableRoll.includes(term) ||
+          searchablePhone.includes(term)
+        );
         const matchesClass = filterClass === 'ALL' || s.class === filterClass;
         
         const dueInfo = getStudentCalculatedDue(s, dueFilter);
@@ -5592,7 +5633,27 @@
                 ${hasAdvance ? `<span class="bg-cyan-100 text-cyan-900 text-[10px] font-black px-1.5 py-0.5 rounded-full">Adv: ₹${s.advanceBalance}</span>` : ''}
               </div>
               <div class="text-[11px] font-medium ${dueInfo.netDueToday > 0 ? 'text-amber-700' : 'text-slate-400'}">
-                ${dueInfo.breakdownText}
+                ${(() => {
+                  if (dueInfo.netDueToday <= 0) return dueInfo.breakdownText;
+                  const dueKeys = Array.isArray(dueInfo.dueKeys) ? dueInfo.dueKeys : [];
+                  const thisYear = new Date().getFullYear();
+                  const hasPreviousYearDue = dueKeys.some(key => {
+                    const parts = String(key).split(' ');
+                    const year = Number(parts[1]);
+                    return Number.isFinite(year) && year < thisYear;
+                  });
+                  // Keep the existing year/fee breakdown whenever previous-year dues exist.
+                  if (hasPreviousYearDue) return dueInfo.breakdownText;
+                  const monthLabels = dueKeys.map(key => {
+                    const parts = String(key).split(' ');
+                    const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+                    const year = Number(parts[1]);
+                    if (monthIndex < 0) return String(key);
+                    return `${SHORT_MONTHS[monthIndex]}${Number.isFinite(year) ? ` ${String(year).slice(-2)}` : ''}`;
+                  });
+                  const count = dueKeys.length || dueInfo.maturedUnpaidMonthsCount || 1;
+                  return `Due Today: ${count} month${count === 1 ? '' : 's'}${monthLabels.length ? ` [${monthLabels.join(', ')}]` : ''}`;
+                })()}
               </div>
               <div class="text-[10px] font-semibold ${(nextFeeInfo && nextFeeInfo.days !== null && nextFeeInfo.days <= 7) ? 'text-amber-600' : 'text-indigo-600'}">
                 ${(nextFeeInfo && nextFeeInfo.label) ? nextFeeInfo.label : ''}
