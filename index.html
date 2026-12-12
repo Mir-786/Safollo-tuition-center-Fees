@@ -1024,6 +1024,9 @@
             <button onclick="makeCallFromProfile()" title="Direct Phone Call" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow transition">
               <i data-lucide="phone-call" class="w-4 h-4"></i> Call
             </button>
+            <button onclick="downloadStudentFeeStatementJPG()" title="Download payment and due statement" class="bg-slate-800 hover:bg-slate-900 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow transition">
+              <i data-lucide="printer" class="w-4 h-4"></i> Print
+            </button>
           </div>
         </div>
 
@@ -1171,6 +1174,9 @@
           This month is currently cleared. Click below to unmark this payment, cancel advance, or convert it to exemption. Total collection will be adjusted automatically.
         </p>
         <div class="space-y-2 pt-1">
+          <button onclick="downloadCalendarMonthReceiptJPG()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs transition shadow flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i> Download Receipt (JPG)
+          </button>
           <button onclick="executeUnpayMonth()" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 rounded-lg text-xs transition shadow flex items-center justify-center gap-1.5">
             <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Mark as Unpaid / Unadvance
           </button>
@@ -1387,7 +1393,8 @@
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Supabase Anon Public API Key</label>
-            <textarea id="cfgSupabaseKey" required rows="2" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full px-3 py-2 border rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+            <input type="password" id="cfgSupabaseKey" required autocomplete="new-password" spellcheck="false" placeholder="Enter Supabase anon public API key" class="w-full px-3 py-2 border rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none" aria-label="Supabase anon public API key (masked)">
+            <p class="text-[10px] text-amber-700 mt-1">Key is masked like a password in this form. Note: Supabase anon/public keys are designed for client-side use; this masking does not hide the key from page source, browser storage, or network requests.</p>
           </div>
           <div class="pt-1 flex gap-2">
             <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded-lg text-xs transition shadow flex items-center justify-center gap-1.5">
@@ -4136,10 +4143,6 @@
       if (selectedStudentIdForProfile === s.id) {
         viewStudentProfile(s.id);
       }
-
-      if (confirm(`Payment of ₹${amount} collected by ${collector} for ${monthKey} (Date: ${formatDateDMY(payDateISO)})!\nRemaining due today: ₹${dueInfo.netDueToday} • Advance: ₹${s.advanceBalance}.\n\nPrint official receipt now?`)) {
-        downloadFeeReceiptJPG();
-      }
     }
 
     let pendingExemption = null;
@@ -4287,7 +4290,7 @@
           combined.push({
             type: h.type || 'Payment',
             date: h.date,
-            details: `Student: <strong>${s.name}</strong> (#${s.roll}, ${s.class}) • Amount: <strong>₹${h.amount || 0}</strong> • Mode: ${h.mode} • Note: ${h.note || '-'}`,
+            details: `Student: <strong class="text-indigo-700 bg-indigo-50 px-1 rounded">${s.name}</strong> (#${s.roll}, ${s.class}) • Amount: <strong>₹${h.amount || 0}</strong> • Mode: ${h.mode} • Note: ${String(h.note || '-').replace(/(January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}/g, '<strong class="text-emerald-700 bg-emerald-50 px-1 rounded">$1</strong>')}`,
             admin: h.collectedBy || "Miraj", source: 'student', studentId: s.id, historyIndex: s.history.indexOf(h)
           });
         });
@@ -4298,7 +4301,10 @@
           combined.push({
             type: l.type,
             date: l.date,
-            details: `<strong>${l.title}:</strong> ${l.details}`,
+            details: `<strong>${l.title}:</strong> ${students.reduce((txt, st) => {
+              const safeName = String(st.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              return safeName ? txt.replace(new RegExp(safeName, 'gi'), match => `<strong class="text-indigo-700 bg-indigo-50 px-1 rounded">${match}</strong>`) : txt;
+            }, String(l.details || ''))}`,
             admin: l.admin || "Miraj", source: 'log', logId: l.id
           });
         }
@@ -4348,7 +4354,7 @@
                 ${item.type}
               </span>
             </td>
-            <td class="py-2.5 px-3 text-slate-700">${item.details}</td>
+            <td class="py-2.5 px-3 text-slate-700">${String(item.details).replace(/(January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}/g, '<strong class="text-emerald-700 bg-emerald-50 px-1 rounded">$1</strong>')}</td>
             <td class="py-2.5 px-3">
               <span class="font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded text-[11px]">${item.admin}</span>
               ${isMirajAdmin() ? `<button class="ml-2 text-rose-600 font-bold" onclick="deleteOneHistoryItem('${item.source}', '${item.source === 'student' ? item.studentId : String(item.logId || '').replace(/'/g, '')}', ${item.source === 'student' ? item.historyIndex : 0})">Delete</button>` : ''}
@@ -4624,8 +4630,15 @@
       if (!valid.length) return showAppNotice('No payable months selected', 'Select at least one unpaid/billable month. Paid and exempt months cannot be bulk-paid.', 'warning');
       const total = valid.reduce((sum, x) => sum + getMonthlyFeeForMonth(st, x.monthIndex, x.year), 0);
       pendingCalendarBulkPayment = { studentId: st.id, valid, total };
-      document.getElementById('bulkPayStudentName').innerText = `${st.name} (Roll: ${st.roll})`;
-      document.getElementById('bulkPayMonths').innerText = valid.map(x => x.monthKey).join(', ');
+      const rawClassName = String(st.class ?? '').trim();
+      const cleanClassName = rawClassName.replace(/^class\s*/i, '').trim();
+      document.getElementById('bulkPayStudentName').innerText = `${st.name} (Class ${cleanClassName}, Roll: ${st.roll})`;
+      const selectedFees = valid.map(x => ({ month: x.monthKey, fee: getMonthlyFeeForMonth(st, x.monthIndex, x.year) }));
+      const uniqueFees = [...new Set(selectedFees.map(x => x.fee))];
+      const feeSummary = uniqueFees.length === 1
+        ? `₹${uniqueFees[0].toLocaleString('en-IN')}/month`
+        : selectedFees.map(x => `${x.month}: ₹${x.fee.toLocaleString('en-IN')}`).join(' • ');
+      document.getElementById('bulkPayMonths').innerHTML = `<span class="block">${valid.map(x => x.monthKey).join(', ')}</span><span class="inline-block mt-2 rounded-lg border border-emerald-200 bg-emerald-100 px-2.5 py-1.5 font-extrabold text-emerald-800">Monthly Fee: ${feeSummary}</span>`;
       document.getElementById('bulkPayTotal').innerText = `₹${total.toLocaleString('en-IN')}`;
       document.getElementById('bulkPayCollector').innerText = getCurrentCollectorName();
       const today = new Date();
@@ -5033,10 +5046,66 @@
       if (selectedStudentIdForProfile === s.id) {
         viewStudentProfile(s.id);
       }
+    }
 
-      if (confirm(`Payment of ₹${amount} collected for ${monthsClearedInThisTx.join(', ')} by ${collector}!\nDue: ₹${afterDue.netDueToday} • Advance: ₹${s.advanceBalance}.\n\nPrint receipt now?`)) {
-        downloadFeeReceiptJPG();
-      }
+    function downloadCalendarMonthReceiptJPG() {
+      if (!activeManageMonthData) return;
+      const st = students.find(x => x.id === activeManageMonthData.studentId);
+      if (!st) return;
+      const key = activeManageMonthData.monthKey;
+      const rec = (st.history || []).find(h => (h.type === 'Payment' || !h.type) &&
+        (h.monthCovered === key || (Array.isArray(h.monthsCoveredList) && h.monthsCoveredList.includes(key))));
+      if (!rec) return showAppNotice('Receipt unavailable', 'No matching payment transaction was found for this month.', 'warning');
+      const date = rec.date ? formatDateDMY(String(rec.date).slice(0,10)) : '-';
+      document.getElementById('recDate').innerText = date;
+      document.getElementById('recName').innerText = st.name;
+      document.getElementById('recRollClass').innerText = `${st.roll} (${st.class})`;
+      document.getElementById('recMode').innerText = rec.mode || '-';
+      document.getElementById('recCollector').innerText = rec.collectedBy || '-';
+      document.getElementById('recSignatureName').innerText = rec.collectedBy || '-';
+      document.getElementById('recNote').innerText = rec.note || `Fee payment for ${key}`;
+      document.getElementById('recAmount').innerText = `₹${Number(rec.amount || 0)}`;
+      const due = getStudentCalculatedDue(st);
+      document.getElementById('recBalanceDue').innerText = `₹${due.netDueToday}`;
+      document.getElementById('recAdvanceBalance').innerText = `₹${st.advanceBalance || 0}`;
+      document.getElementById('recDueBreakdown').innerText = key;
+      downloadFeeReceiptJPG();
+    }
+
+    function downloadStudentFeeStatementJPG() {
+      const st = students.find(x => x.id === selectedStudentIdForProfile);
+      if (!st) return;
+      const payments = (st.history || []).filter(h => (h.type === 'Payment' || !h.type) && Number(h.amount || 0) > 0);
+      const paidRows = payments.map(h => {
+        const months = Array.isArray(h.monthsCoveredList) && h.monthsCoveredList.length ? h.monthsCoveredList : [h.monthCovered || 'Advance'];
+        return { months: months.join(', '), date: h.date ? formatDateDMY(String(h.date).slice(0,10)) : '-', amount: Number(h.amount || 0), mode: h.mode || '-' };
+      });
+      const dueInfo = getStudentCalculatedDue(st);
+      const dueRows = (dueInfo.dueKeys || []).map(key => key);
+      const canvas = document.createElement('canvas');
+      const width = 1200, rowH = 58, headerH = 360, footerH = 170;
+      canvas.width = width; canvas.height = headerH + (paidRows.length + dueRows.length + 5) * rowH + footerH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f1f5f9'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#064e3b'; ctx.fillRect(0,0,width,250);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 48px Arial'; ctx.fillText('SAFOLLO TUITION CENTER',65,85);
+      ctx.font = 'bold 32px Arial'; ctx.fillText('STUDENT FEE STATEMENT',65,145);
+      ctx.font = '26px Arial'; ctx.fillText(`${st.name}  |  Class: ${st.class}  |  Roll: ${st.roll}`,65,205);
+      let y=headerH;
+      const text=(t,x,yy,font='24px Arial',color='#0f172a')=>{ctx.font=font;ctx.fillStyle=color;ctx.fillText(String(t),x,yy);};
+      text('PAYMENT HISTORY',65,y,'bold 30px Arial','#047857'); y+=48;
+      text('Months Covered',70,y,'bold 22px Arial'); text('Payment Date',610,y,'bold 22px Arial'); text('Amount',900,y,'bold 22px Arial'); y+=18;
+      ctx.strokeStyle='#cbd5e1';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(65,y);ctx.lineTo(1135,y);ctx.stroke();y+=40;
+      if (!paidRows.length) {text('No payment records found.',75,y,'22px Arial','#64748b');y+=rowH;}
+      paidRows.forEach(r=>{text(r.months,75,y,'21px Arial');text(r.date,610,y,'21px Arial');text(`₹${r.amount.toLocaleString('en-IN')}`,900,y,'bold 22px Arial','#047857');y+=rowH;});
+      y+=12;text('OUTSTANDING DUES',65,y,'bold 30px Arial','#be123c');y+=48;
+      if (!dueRows.length) {text('No outstanding months.',75,y,'22px Arial','#64748b');y+=rowH;}
+      dueRows.forEach(key=>{text(key,75,y,'22px Arial','#9f1239');y+=rowH;});
+      ctx.fillStyle='#e2e8f0';ctx.fillRect(55,y+5,1090,2);y+=55;
+      text(`Total Due: ₹${Number(dueInfo.netDueToday || 0).toLocaleString('en-IN')}`,70,y,'bold 30px Arial','#be123c');
+      y+=60;text(`Generated: ${formatDateDMY(new Date().toISOString().slice(0,10))}`,70,y,'20px Arial','#64748b');
+      text('Safollo Tuition Center',70,y+45,'bold 24px Arial','#064e3b');
+      const link=document.createElement('a');link.download=`${String(st.name).replace(/[^a-z0-9]+/gi,'_')}_Fee_Statement.jpg`;link.href=canvas.toDataURL('image/jpeg',0.94);link.click();
     }
 
     // ==================== WHATSAPP NOTICE ====================
@@ -5051,13 +5120,9 @@
       const amount = Math.round(dueInfo.netDueToday * 100) / 100;
       const monthCount = dueMonths.length;
       const monthsText = dueMonths.join(', ');
-      const breakdown = dueInfo.breakdownText || `${monthCount} মাস`;
-      const feeDetails = (dueInfo.dueFeeGroups || []).map(group =>
-        `• ${group.count} মাস × ₹${group.fee}/মাস = ₹${group.count * group.fee}`
-      ).join('\\n');
       const message = monthCount
-        ? `প্রিয় অভিভাবক,\\n${s.name} (${s.class}, Roll: ${s.roll})-এর মোট ${monthCount} মাসের টিউশন ফি বাকি আছে।\\n\\nবকেয়ার বিবরণ: ${breakdown}\\n${feeDetails ? feeDetails + '\\n' : ''}মোট বকেয়া: ₹${amount}\\nবকেয়া মাস: ${monthsText}\\n\\nঅনুগ্রহ করে দ্রুত ফি জমা দেওয়ার ব্যবস্থা করবেন।\\n~ *_Safollo Tuition Center_*`
-        : `${s.name} এর বর্তমানে কোনো মাসের টিউশন ফি বাকি নেই।`;
+        ? `প্রিয় অভিভাবক, ${s.name} (Class ${s.class}, Roll: ${s.roll})-এর ${monthsText} মোট ${monthCount} মাসের টিউশন ফি ₹${amount} বাকি আছে।\nঅনুগ্রহ করে দ্রুত ফি জমা দেওয়ার ব্যবস্থা করবেন। *_Safollo Tuition Center_*`
+        : `${s.name}-এর বর্তমানে কোনো মাসের টিউশন ফি বাকি নেই।`;
       window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
     }
 
@@ -5438,6 +5503,16 @@
       renderStudents();
     }
 
+    // Expand/collapse the remaining due-month labels in the Students Directory.
+    function toggleDueMonths(elementId, button) {
+      const remaining = document.getElementById(elementId);
+      if (!remaining) return;
+      const expanded = !remaining.classList.contains('hidden');
+      remaining.classList.toggle('hidden', expanded);
+      button.innerText = expanded ? '•••' : 'less';
+      button.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+    }
+
     // ==================== TABLE RENDERING ====================
     function renderStudents() {
       const search = document.getElementById('searchInput').value.toLowerCase().trim();
@@ -5635,24 +5710,19 @@
               <div class="text-[11px] font-medium ${dueInfo.netDueToday > 0 ? 'text-amber-700' : 'text-slate-400'}">
                 ${(() => {
                   if (dueInfo.netDueToday <= 0) return dueInfo.breakdownText;
-                  const dueKeys = Array.isArray(dueInfo.dueKeys) ? dueInfo.dueKeys : [];
-                  const thisYear = new Date().getFullYear();
-                  const hasPreviousYearDue = dueKeys.some(key => {
-                    const parts = String(key).split(' ');
-                    const year = Number(parts[1]);
-                    return Number.isFinite(year) && year < thisYear;
-                  });
-                  // Keep the existing year/fee breakdown whenever previous-year dues exist.
-                  if (hasPreviousYearDue) return dueInfo.breakdownText;
-                  const monthLabels = dueKeys.map(key => {
+                  const keys = Array.isArray(dueInfo.dueKeys) ? dueInfo.dueKeys : [];
+                  const labels = keys.map(key => {
                     const parts = String(key).split(' ');
                     const monthIndex = MONTH_NAMES.indexOf(parts[0]);
                     const year = Number(parts[1]);
-                    if (monthIndex < 0) return String(key);
-                    return `${SHORT_MONTHS[monthIndex]}${Number.isFinite(year) ? ` ${String(year).slice(-2)}` : ''}`;
+                    return monthIndex < 0 ? String(key) : `${SHORT_MONTHS[monthIndex]}${Number.isFinite(year) ? ` ${String(year).slice(-2)}` : ''}`;
                   });
-                  const count = dueKeys.length || dueInfo.maturedUnpaidMonthsCount || 1;
-                  return `Due Today: ${count} month${count === 1 ? '' : 's'}${monthLabels.length ? ` [${monthLabels.join(', ')}]` : ''}`;
+                  const count = keys.length || dueInfo.maturedUnpaidMonthsCount || 1;
+                  if (keys.length <= 4) return `Due Today: ${count} months [${labels.join(', ')}]`;
+                  const safeId = `dueMonths-${String(s.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+                  const firstFour = labels.slice(0, 4).join(', ');
+                  const rest = labels.slice(4).join(', ');
+                  return `Due Today: ${count} months [${firstFour} <button type="button" class="inline-flex items-center text-indigo-700 font-bold underline" onclick="toggleDueMonths('${safeId}', this)" aria-expanded="false">•••</button><span id="${safeId}" class="hidden">, ${rest}</span>]`;
                 })()}
               </div>
               <div class="text-[10px] font-semibold ${(nextFeeInfo && nextFeeInfo.days !== null && nextFeeInfo.days <= 7) ? 'text-amber-600' : 'text-indigo-600'}">
