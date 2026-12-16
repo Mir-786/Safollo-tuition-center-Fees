@@ -6439,12 +6439,11 @@
       const monthKey = selectedDistributionMonthKey();
       const records = distributionRecordsForMonth(monthKey);
       const already = records.reduce((a,r)=>a+(Number(r.total)||0),0);
-      const postFirst = getDistributionPostFirstPayments(monthKey);
-      const postFirstCollected = postFirst.reduce((a,r)=>a+r.amount,0);
-      // The first distribution belongs to the original collection snapshot.
-      // Subtract only later distributions from payments collected after that first split.
-      const distributedAfterFirst = records.slice(1).reduce((a,r)=>a+(Number(r.total)||0),0);
-      const available = records.length ? Math.max(0,postFirstCollected-distributedAfterFirst) : Math.max(0,getMonthDistributionPayments(monthKey).reduce((a,r)=>a+r.amount,0)-already);
+      // Available balance is the month's total collection minus every
+      // distribution recorded for that month. This preserves any amount
+      // left undistributed during the first distribution as well.
+      const collected = getMonthDistributionPayments(monthKey).reduce((a,r)=>a+r.amount,0);
+      const available = Math.max(0, collected - already);
       const el = document.getElementById('distRemainderText');
       if (el) { el.textContent = `এইবার ভাগ হবে: ${formatRupees(total)} • অবশিষ্ট থাকবে: ${formatRupees(available-total)}`; el.className = 'text-xs font-bold mt-2 ' + (total > available ? 'text-rose-700' : 'text-slate-600'); }
     }
@@ -6473,10 +6472,9 @@
       document.getElementById('distDueCount').textContent = `${due.count} students due • Click to view`;
       document.getElementById('distAfterFirstTotal').textContent = formatRupees(afterFirstCollected);
       document.getElementById('distAlreadyTotal').textContent = formatRupees(distributed);
-      // After the first split, new collections are available in full; subtract only
-      // the second and later distribution records from this post-first collection pool.
-      const distributedAfterFirst = records.slice(1).reduce((a,r)=>a+(Number(r.total)||0),0);
-      document.getElementById('distAvailableTotal').textContent = formatRupees(Math.max(0,records.length ? afterFirstCollected-distributedAfterFirst : collected-distributed));
+      // Always show the true remaining balance: all month collections less
+      // all distributions, including the undistributed remainder from the first split.
+      document.getElementById('distAvailableTotal').textContent = formatRupees(Math.max(0, collected - distributed));
       document.getElementById('distFirstDate').textContent = records.length ? (records[0].date || '-') : 'Not distributed yet';
 
       // Before the first split show the month payment register. After the first split,
