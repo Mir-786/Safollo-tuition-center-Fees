@@ -951,7 +951,7 @@
   <div id="mirajFeeSummaryModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] flex items-center justify-center p-3 overflow-y-auto">
     <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl my-auto overflow-hidden">
       <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
-        <div><h3 class="font-bold text-lg">Fees Summary</h3><p class="text-xs text-slate-300">Miraj account only • Paid + Due + Advance</p></div>
+        <div><h3 class="font-bold text-lg">Fees Summary</h3><p class="text-xs text-slate-300">Miraj account only • Paid + Due</p></div>
         <button onclick="closeMirajFeeSummary()" class="text-slate-300 hover:text-white p-2" aria-label="Close">✕</button>
       </div>
       <div class="p-5 space-y-4">
@@ -966,10 +966,8 @@
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-3"><p class="text-xs text-emerald-700 font-semibold">Paid Fees</p><p id="mirajSummaryPaid" class="text-xl font-black text-emerald-800">₹0</p></div>
             <div class="rounded-xl bg-rose-50 border border-rose-100 p-3"><p class="text-xs text-rose-700 font-semibold">Due Fees</p><p id="mirajSummaryDue" class="text-xl font-black text-rose-800">₹0</p></div>
-            <div class="rounded-xl bg-cyan-50 border border-cyan-100 p-3"><p class="text-xs text-cyan-700 font-semibold">Advance Balance*</p><p id="mirajSummaryAdvance" class="text-xl font-black text-cyan-800">₹0</p></div>
           </div>
-          <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-4 flex justify-between items-center"><span class="font-bold text-indigo-800">Total Fees (Paid + Due + Advance)</span><strong id="mirajSummaryTotal" class="text-2xl text-indigo-900">₹0</strong></div>
-          <p class="text-[11px] text-slate-500">*Advance is the current outstanding advance wallet balance across students, included once in the report and not allocated to each month.</p>
+          <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-4 flex justify-between items-center"><span class="font-bold text-indigo-800">Total Fees (Paid + Due)</span><strong id="mirajSummaryTotal" class="text-2xl text-indigo-900">₹0</strong></div>
         </div>
       </div>
     </div>
@@ -2640,28 +2638,61 @@
         if (!Number.isFinite(startIndex) || !Number.isFinite(endIndex) || endIndex < startIndex) return alert('Please select a valid date range.');
         label = mode === 'month' ? rawStart : `${rawStart} to ${rawEnd}`;
       }
-      let paid = 0, due = 0, advance = 0;
+      let paid = 0, due = 0;
       const now = new Date();
       const currentIndex = now.getFullYear()*12 + now.getMonth();
       students.forEach(st => {
-        const monthlyFee = Math.max(0, Number(st.monthlyFee) || 0);
         const admission = parseDateSafely(st.admissionDate);
         const admissionIndex = admission.getFullYear()*12 + admission.getMonth();
         let stopIndex = Infinity;
-        if (st.noLongerAttending && st.noLongerFromDate) { const stop = parseDateSafely(st.noLongerFromDate); stopIndex = stop.getFullYear()*12 + stop.getMonth(); }
+        if (st.noLongerAttending && st.noLongerFromDate) {
+          const stop = parseDateSafely(st.noLongerFromDate);
+          stopIndex = stop.getFullYear()*12 + stop.getMonth();
+        }
+
         for (let idx = Math.max(startIndex, admissionIndex); idx <= Math.min(endIndex, currentIndex, stopIndex); idx++) {
           const y = Math.floor(idx / 12), m = idx % 12;
-          const status = getMonthStatus(st, m, y).status;
-          if (status === 'PAID' || status === 'PAID_ADVANCE') paid += monthlyFee;
-          else if (status === 'DUE' || status === 'UPCOMING') due += monthlyFee;
+          const monthStatus = getMonthStatus(st, m, y);
+          const status = monthStatus.status;
+          const monthKey = monthStatus.key || `${MONTH_NAMES[m]} ${y}`;
+          const monthFee = Math.max(0, Number(getMonthlyFeeForMonth(st, m, y)) || Number(st.monthlyFee) || 0);
+
+          if (status === 'EXEMPT' || status === 'NOT_APPLICABLE' || status === 'NO_LONGER') continue;
+
+          // Full or advance-paid month: count its fee in the month it covers.
+          if (status === 'PAID' || status === 'PAID_ADVANCE') {
+            paid += monthFee;
+            continue;
+          }
+
+          // Partial receipts count as Paid for their covered month; only the
+          // unpaid remainder stays in Due.
+          if (status === 'DUE' || status === 'UPCOMING') {
+            const partialPaid = (st.history || []).reduce((sum, h) => {
+              if (!h || h.type !== 'Payment' || !h.isPartial || Number(h.amount || 0) <= 0) return sum;
+              const coveredKeys = [
+                h.monthCovered,
+                ...(Array.isArray(h.monthsCoveredList) ? h.monthsCoveredList : [])
+              ].filter(Boolean).map(String);
+              if (coveredKeys.includes(monthKey)) return sum + Number(h.amount || 0);
+
+              const combined = `${h.monthCovered || ''} ${h.note || ''}`.toLowerCase();
+              const fullMonth = MONTH_NAMES[m].toLowerCase();
+              const shortMonth = SHORT_MONTHS[m].toLowerCase();
+              return combined.includes(String(y)) &&
+                (combined.includes(fullMonth) || combined.includes(shortMonth))
+                ? sum + Number(h.amount || 0) : sum;
+            }, 0);
+            const paidForMonth = Math.min(monthFee, partialPaid);
+            paid += paidForMonth;
+            due += Math.max(0, monthFee - paidForMonth);
+          }
         }
-        advance += Math.max(0, Number(st.advanceBalance) || 0);
       });
       document.getElementById('mirajFeeSummaryPeriod').innerText = `Report period: ${label}`;
       document.getElementById('mirajSummaryPaid').innerText = `₹${paid.toLocaleString('en-IN')}`;
       document.getElementById('mirajSummaryDue').innerText = `₹${due.toLocaleString('en-IN')}`;
-      document.getElementById('mirajSummaryAdvance').innerText = `₹${advance.toLocaleString('en-IN')}`;
-      document.getElementById('mirajSummaryTotal').innerText = `₹${(paid+due+advance).toLocaleString('en-IN')}`;
+      document.getElementById('mirajSummaryTotal').innerText = `₹${(paid+due).toLocaleString('en-IN')}`;
       document.getElementById('mirajFeeSummaryResults').classList.remove('hidden');
     }
 
@@ -6042,17 +6073,14 @@
         const partialPaid = partialRecords.reduce((sum, h) => sum + Number(h.amount || 0), 0);
         const partialDates = [...new Set(partialRecords.map(h => formatDateNotebookDot(h.date)).filter(Boolean))];
         if (partialPaid > 0) {
-          let remainingFee = Math.max(0, fee - partialPaid);
-          let advanceUsed = 0;
-          if (advanceTracker.remainingAdvance > 0 && remainingFee > 0) {
-            advanceUsed = Math.min(remainingFee, advanceTracker.remainingAdvance);
-            advanceTracker.remainingAdvance -= advanceUsed;
-            remainingFee -= advanceUsed;
-          }
+          // Show only the amount actually paid in this month and the remaining
+          // monthly fee as Due. Do not consume/display the separate advance
+          // wallet here; it must not turn the month into "Ad-..." / "Due Cleared".
+          const remainingFee = Math.max(0, fee - partialPaid);
           const paidLabel = `Paid ${partialPaid.toLocaleString('en-IN')}/-`;
           const dateLabel = partialDates.join(', ');
-          const dueLabel = remainingFee > 0 ? `Due - ${remainingFee.toLocaleString('en-IN')}/-` : 'Due Cleared';
-          return { text: `${paidLabel}${dateLabel ? `\n${dateLabel}` : ''}${advanceUsed ? `\nAd-${advanceUsed}/-` : ''}\n${dueLabel}`, cellType: "DUE" };
+          const dueLabel = `Due-${remainingFee.toLocaleString('en-IN')}/-`;
+          return { text: `${paidLabel}${dateLabel ? `\n${dateLabel}` : ''}\n${dueLabel}`, cellType: "DUE" };
         }
         if (advanceTracker.remainingAdvance > 0) {
           if (advanceTracker.remainingAdvance >= fee) {
