@@ -1394,7 +1394,7 @@
           <div>
             <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Supabase Anon Public API Key</label>
             <input type="password" id="cfgSupabaseKey" required autocomplete="new-password" spellcheck="false" placeholder="Enter Supabase anon public API key" class="w-full px-3 py-2 border rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none" aria-label="Supabase anon public API key (masked)">
-            <p class="text-[10px] text-amber-700 mt-1"><!--Key is masked like a password in this form. Note: Supabase anon/public keys are designed for client-side use; this masking does not hide the key from page source, browser storage, or network requests.--></p>
+            <p class="text-[10px] text-amber-700 mt-1">Key is masked like a password in this form. Note: Supabase anon/public keys are designed for client-side use; this masking does not hide the key from page source, browser storage, or network requests.</p>
           </div>
           <div class="pt-1 flex gap-2">
             <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 rounded-lg text-xs transition shadow flex items-center justify-center gap-1.5">
@@ -4059,7 +4059,36 @@
       }
     }
 
-    async function processClickMonthPayment(e) {
+    // Show an inline processing spinner and prevent duplicate payment submissions.
+    async function runPaymentSubmitWithSpinner(event, coreHandler) {
+      if (event) event.preventDefault();
+      const form = event && event.currentTarget;
+      const button = form ? form.querySelector('button[type="submit"]') : null;
+      if (!button || button.dataset.processing === '1') return;
+      const originalHTML = button.innerHTML;
+      const originalDisabled = button.disabled;
+      button.dataset.processing = '1';
+      button.disabled = true;
+      button.classList.add('opacity-80', 'cursor-not-allowed');
+      button.innerHTML = '<span class="inline-block w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" aria-hidden="true"></span><span>Processing...</span>';
+      try {
+        await coreHandler(event);
+      } catch (error) {
+        console.error('Payment submission failed:', error);
+        showAppNotice('Payment failed', error && error.message ? error.message : 'Please try again.', 'error');
+      } finally {
+        button.innerHTML = originalHTML;
+        button.disabled = originalDisabled;
+        button.classList.remove('opacity-80', 'cursor-not-allowed');
+        delete button.dataset.processing;
+      }
+    }
+
+    function processClickMonthPayment(e) {
+      return runPaymentSubmitWithSpinner(e, processClickMonthPaymentCore);
+    }
+
+    async function processClickMonthPaymentCore(e) {
       e.preventDefault();
       const studentId = document.getElementById('targetMonthStudentId').value;
       const monthKey = document.getElementById('targetMonthKey').value;
@@ -4154,16 +4183,39 @@
       pendingExemption = { studentId, monthKey };
       document.getElementById('exemptStudentName').innerText = `${s.name} (Roll: ${s.roll})`;
       document.getElementById('exemptMonthName').innerText = monthKey;
-      document.getElementById('exemptReason').value = 'Merit Scholarship / Concession';
+      document.getElementById('exemptReasonValue').value = '';
+      document.getElementById('exemptReasonSelected').innerText = 'Select a reason';
+      document.getElementById('exemptReasonMenu').classList.add('hidden');
+      document.getElementById('exemptOtherReasonWrap').classList.add('hidden');
+      document.getElementById('exemptOtherReason').value = '';
       openModal('customExemptionModal');
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
-    async function confirmCustomExemption(event) {
+    function selectExemptionReason(reason) {
+      const selected = document.getElementById('exemptReasonSelected');
+      const menu = document.getElementById('exemptReasonMenu');
+      const otherWrap = document.getElementById('exemptOtherReasonWrap');
+      const otherInput = document.getElementById('exemptOtherReason');
+      document.getElementById('exemptReasonValue').value = reason;
+      selected.innerText = reason === 'Others' ? 'Others' : reason;
+      menu.classList.add('hidden');
+      otherWrap.classList.toggle('hidden', reason !== 'Others');
+      if (reason === 'Others') otherInput.focus();
+    }
+
+    function toggleExemptionReasonMenu() {
+      document.getElementById('exemptReasonMenu').classList.toggle('hidden');
+    }
+
+    async function confirmCustomExemptionCore(event) {
       if (event) event.preventDefault();
       if (!pendingExemption) return;
-      const reason = document.getElementById('exemptReason').value.trim();
-      if (!reason) return showAppNotice('Reason required', 'Please enter a reason for the fee exemption.', 'warning');
+      const selectedReason = document.getElementById('exemptReasonValue').value;
+      const reason = selectedReason === 'Others'
+        ? document.getElementById('exemptOtherReason').value.trim()
+        : selectedReason;
+      if (!selectedReason || !reason) return showAppNotice('Reason required', 'Please select a reason. If you choose Others, enter the reason.', 'warning');
       const { studentId, monthKey } = pendingExemption;
       const s = students.find(item => item.id === studentId);
       if (!s) return;
@@ -4172,7 +4224,7 @@
       if (!s.exemptedMonths.includes(monthKey)) s.exemptedMonths.push(monthKey);
       s.paidMonths = (s.paidMonths || []).filter(k => k !== monthKey);
       if (!s.history) s.history = [];
-      s.history.unshift({ amount: 0, mode: 'Fee Exemption', note: `Exemption for ${monthKey} (${reason})`, collectedBy: collector, date: new Date().toISOString(), type: 'Exemption' });
+      s.history.unshift({ amount: 0, mode: 'Fee Exemption', note: `Exemption for ${monthKey} (${reason})`, exemptionReason: reason, selectedReason: selectedReason, collectedBy: collector, date: new Date().toISOString(), type: 'Exemption' });
       await logSystemActivity('Exemption', 'Month Fee Exempted', `${monthKey} waived for ${s.name} (${reason}) by ${collector}`);
       await syncStudentToCloud(s);
       pendingExemption = null;
@@ -4180,6 +4232,30 @@
       closeModal('clickMonthPayModal');
       if (selectedStudentIdForProfile === s.id) viewStudentProfile(s.id);
       showAppNotice('Fee exempted successfully', `${monthKey} exempted for ${s.name}. Reason: ${reason}`, 'success');
+    }
+
+    async function confirmCustomExemption(event) {
+      if (event) event.preventDefault();
+      const form = event && event.currentTarget;
+      const button = form ? form.querySelector('button[type="submit"]') : null;
+      if (!button || button.dataset.processing === '1') return;
+      const originalHTML = button.innerHTML;
+      const originalDisabled = button.disabled;
+      button.dataset.processing = '1';
+      button.disabled = true;
+      button.classList.add('opacity-80', 'cursor-not-allowed');
+      button.innerHTML = '<span class="inline-block w-4 h-4 rounded-full border-2 border-white/40 border-t-white animate-spin" aria-hidden="true"></span><span>Processing...</span>';
+      try {
+        await confirmCustomExemptionCore(event);
+      } catch (error) {
+        console.error('Fee exemption failed:', error);
+        showAppNotice('Exemption failed', error && error.message ? error.message : 'Please try again.', 'error');
+      } finally {
+        button.innerHTML = originalHTML;
+        button.disabled = originalDisabled;
+        button.classList.remove('opacity-80', 'cursor-not-allowed');
+        delete button.dataset.processing;
+      }
     }
 
     // ==================== DUE DETAILED BREAKDOWN MODAL ====================
@@ -4650,7 +4726,11 @@
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
-    async function confirmCalendarBulkPayment(event) {
+    function confirmCalendarBulkPayment(event) {
+      return runPaymentSubmitWithSpinner(event, confirmCalendarBulkPaymentCore);
+    }
+
+    async function confirmCalendarBulkPaymentCore(event) {
       if (event) event.preventDefault();
       if (!canUseCalendarMultiPayment()) return showAppNotice('Access denied', 'This action is not available for this account.', 'warning');
       const pending = pendingCalendarBulkPayment;
@@ -4679,6 +4759,25 @@
       closeModal('calendarBulkPaymentModal');
       clearCalendarMonthSelection(); renderProfileModalContent(st); updateMetrics(); renderStudents();
       showAppNotice('Payment recorded', `${recorded} month(s) recorded for ${st.name}. Total: ₹${pending.total.toLocaleString('en-IN')} • ${mode} • ${isoDateToDMY(payDateISO)}`, 'success');
+    }
+
+    function getExemptionReasonForMonth(student, monthKey) {
+      const records = (student.history || []).filter(h =>
+        h && h.type === 'Exemption' &&
+        (String(h.monthCovered || '') === monthKey ||
+         String(h.note || '').toLowerCase().includes(`exemption for ${monthKey}`.toLowerCase()))
+      );
+      if (!records.length) return '';
+      const record = records[0];
+      // New records store the exact custom reason in exemptionReason.
+      if (record.exemptionReason && record.exemptionReason !== 'Others') {
+        return String(record.exemptionReason).trim();
+      }
+      // Backward compatibility: extract the reason from the historic note.
+      const note = String(record.note || '');
+      const match = note.match(/\((.*)\)\s*$/);
+      if (match && match[1]) return match[1].trim();
+      return String(record.selectedReason || record.exemptionReason || '').trim();
     }
 
     function hasPartialPaymentForMonth(student, monthKey) {
@@ -4721,12 +4820,17 @@
             <p class="text-[9px] text-cyan-100 mt-0.5 truncate">${info.paidDate || ''}</p>
           `;
         } else if (info.status === 'EXEMPT') {
+          const exemptionReason = getExemptionReasonForMonth(student, info.key);
+          const safeExemptionReason = exemptionReason
+            ? exemptionReason.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
+            : '';
           card.className = "bg-violet-600 text-white rounded-xl p-2.5 text-center shadow-sm cursor-pointer hover:bg-violet-700 border border-violet-700 transition";
           card.innerHTML = `
             <p class="text-[10px] font-bold uppercase tracking-wider">${SHORT_MONTHS[m]}</p>
             <div class="flex items-center justify-center gap-0.5 mt-1 text-[11px] font-extrabold">
               <i data-lucide="shield-check" class="w-3 h-3 text-amber-300"></i> Exempt
             </div>
+            ${safeExemptionReason ? `<p class="text-[9px] font-semibold mt-1 leading-tight break-words" title="${safeExemptionReason}">${safeExemptionReason}</p>` : ''}
           `;
         } else if (info.status === 'DUE') {
           card.className = "bg-rose-50 text-rose-700 rounded-xl p-2.5 text-center border-2 border-rose-300 shadow-sm cursor-pointer hover:bg-rose-100 transition animate-pulse";
@@ -5121,7 +5225,7 @@
       const monthCount = dueMonths.length;
       const monthsText = dueMonths.join(', ');
       const message = monthCount
-        ? `প্রিয় অভিভাবক, *${s.name}* (${s.class}, Roll: ${s.roll})-এর ${monthsText} মোট ${monthCount} মাসের টিউশন ফি ₹${amount} বাকি আছে।\nঅনুগ্রহ করে দ্রুত ফি জমা দেওয়ার ব্যবস্থা করবেন। *_Safollo Tuition Center_*`
+        ? `প্রিয় অভিভাবক, ${s.name} (Class ${s.class}, Roll: ${s.roll})-এর ${monthsText} মোট ${monthCount} মাসের টিউশন ফি ₹${amount} বাকি আছে।\nঅনুগ্রহ করে দ্রুত ফি জমা দেওয়ার ব্যবস্থা করবেন। *_Safollo Tuition Center_*`
         : `${s.name}-এর বর্তমানে কোনো মাসের টিউশন ফি বাকি নেই।`;
       window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank');
     }
@@ -5921,8 +6025,35 @@
         };
       }
 
-      // 3. Matured Due -> "Due - 300/-"
+      // 3. Matured Due. If partial payments exist, print their paid amount/date
+      // in this same month cell, followed by the remaining due amount.
       if (st.status === 'DUE') {
+        const partialRecords = (student.history || []).filter(h => {
+          if (h.type !== 'Payment' || !h.isPartial || Number(h.amount || 0) <= 0) return false;
+          const covered = [h.monthCovered, ...(Array.isArray(h.monthsCoveredList) ? h.monthsCoveredList : [])].filter(Boolean);
+          if (covered.includes(st.key)) return true;
+          const combined = `${h.monthCovered || ''} ${h.note || ''}`.toLowerCase();
+          const parts = st.key.split(' ');
+          const monthIndex = MONTH_NAMES.indexOf(parts[0]);
+          return combined.includes(String(parts[1]).toLowerCase()) &&
+            (combined.includes(String(parts[0]).toLowerCase()) ||
+             (monthIndex >= 0 && combined.includes(String(SHORT_MONTHS[monthIndex]).toLowerCase())));
+        });
+        const partialPaid = partialRecords.reduce((sum, h) => sum + Number(h.amount || 0), 0);
+        const partialDates = [...new Set(partialRecords.map(h => formatDateNotebookDot(h.date)).filter(Boolean))];
+        if (partialPaid > 0) {
+          let remainingFee = Math.max(0, fee - partialPaid);
+          let advanceUsed = 0;
+          if (advanceTracker.remainingAdvance > 0 && remainingFee > 0) {
+            advanceUsed = Math.min(remainingFee, advanceTracker.remainingAdvance);
+            advanceTracker.remainingAdvance -= advanceUsed;
+            remainingFee -= advanceUsed;
+          }
+          const paidLabel = `Paid ${partialPaid.toLocaleString('en-IN')}/-`;
+          const dateLabel = partialDates.join(', ');
+          const dueLabel = remainingFee > 0 ? `Due - ${remainingFee.toLocaleString('en-IN')}/-` : 'Due Cleared';
+          return { text: `${paidLabel}${dateLabel ? `\n${dateLabel}` : ''}${advanceUsed ? `\nAd-${advanceUsed}/-` : ''}\n${dueLabel}`, cellType: "DUE" };
+        }
         if (advanceTracker.remainingAdvance > 0) {
           if (advanceTracker.remainingAdvance >= fee) {
             advanceTracker.remainingAdvance -= fee;
@@ -6089,36 +6220,37 @@
             return rowCells;
           });
 
-          // Monthly financial totals for the visible month columns.
-          const monthPaidTotals = [], monthDueTotals = [], monthAdvTotals = [], monthGrandTotals = [];
+          // Monthly financial totals. Advance used against dues is included in TOTAL PAID;
+          // do not expose a separate TOTAL ADV row in the exported register.
+          const monthPaidTotals = [], monthDueTotals = [], monthGrandTotals = [];
           chunk.indices.forEach(mIdx => {
-            let paid = 0, due = 0, adv = 0;
+            let paid = 0, due = 0, advApplied = 0;
             activeList.forEach(stu => {
-              const key = `${MONTH_NAMES[mIdx]} ${yearNum}`;
               const status = getMonthStatus(stu, mIdx, yearNum);
               if (status.status === 'PAID' || status.status === 'PAID_ADVANCE') {
                 const rec = getPaymentRecordForMonthKey(stu, status.key);
-                paid += Number(rec?.amount || stu.monthlyFee || 0);
+                paid += Number(rec?.amount || getMonthlyFeeForMonth(stu, mIdx, yearNum) || 0);
               } else if (status.status === 'DUE') {
                 const wallet = Number(stu.advanceBalance || 0);
                 const priorDue = chunk.indices.slice(0, chunk.indices.indexOf(mIdx)).reduce((sum, priorIdx) => {
                   const priorStatus = getMonthStatus(stu, priorIdx, yearNum);
-                  return sum + (priorStatus.status === 'DUE' ? Number(stu.monthlyFee || 0) : 0);
+                  return sum + (priorStatus.status === 'DUE' ? getMonthlyFeeForMonth(stu, priorIdx, yearNum) : 0);
                 }, 0);
-                const applied = Math.max(0, Math.min(Number(stu.monthlyFee || 0), wallet - priorDue));
-                adv += applied;
-                due += Number(stu.monthlyFee || 0) - applied;
+                const fee = getMonthlyFeeForMonth(stu, mIdx, yearNum);
+                const applied = Math.max(0, Math.min(fee, wallet - priorDue));
+                advApplied += applied;
+                due += fee - applied;
               }
             });
-            monthPaidTotals.push(paid); monthDueTotals.push(due); monthAdvTotals.push(adv);
-            monthGrandTotals.push(paid + due + adv);
+            monthPaidTotals.push(paid + advApplied);
+            monthDueTotals.push(due);
+            monthGrandTotals.push(paid + advApplied + due);
           });
           const totalRow = (label, values) => ['', label, ...values.map(v => `Rs. ${Number(v || 0).toLocaleString('en-IN')}`)];
           bodyRows.push(totalRow('TOTAL PAID', monthPaidTotals));
           bodyRows.push(totalRow('TOTAL DUE', monthDueTotals));
-          bodyRows.push(totalRow('TOTAL ADV', monthAdvTotals));
-          bodyRows.push(totalRow('GRAND TOTAL (PAID + DUE + ADV)', monthGrandTotals));
-          cellMetaMatrix.push(...Array.from({length: 4}, () => ['TOTAL', 'TOTAL', ...chunk.indices.map(() => 'TOTAL')]));
+          bodyRows.push(totalRow('GRAND TOTAL (PAID + DUE)', monthGrandTotals));
+          cellMetaMatrix.push(...Array.from({length: 3}, () => ['TOTAL', 'TOTAL', ...chunk.indices.map(() => 'TOTAL')]));
 
           doc.autoTable({
             startY: 54,
@@ -6150,9 +6282,20 @@
             didParseCell: function (data) {
               if (data.section === 'body' && data.row.index >= activeList.length) {
                 data.cell.styles.fontStyle = 'bold';
-                data.cell.styles.fillColor = [241, 245, 249];
                 data.cell.styles.textColor = [15, 23, 42];
                 if (data.column.index >= 2) data.cell.styles.halign = 'center';
+                const totalRowIndex = data.row.index - activeList.length;
+                // Distinct row fills: Total Paid (green), Total Due (rose), Grand Total (blue).
+                const totalRowColors = [
+                  { fill: [220, 252, 231], text: [22, 101, 52] },
+                  { fill: [255, 228, 230], text: [159, 18, 57] },
+                  { fill: [219, 234, 254], text: [30, 64, 175] }
+                ];
+                const rowStyle = totalRowColors[totalRowIndex];
+                if (rowStyle) {
+                  data.cell.styles.fillColor = rowStyle.fill;
+                  data.cell.styles.textColor = rowStyle.text;
+                }
               }
               if (data.section === 'body' && data.row.index < activeList.length && data.column.index === 1) {
                 const rowStudent = activeList[data.row.index];
@@ -6528,12 +6671,12 @@
 
   <!-- Custom fee exemption popup -->
   <div id="customExemptionModal" class="hidden fixed inset-0 z-[190] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden border border-violet-100">
-      <div class="bg-gradient-to-r from-violet-700 to-indigo-700 px-5 py-4 text-white flex items-center justify-between"><div class="flex items-center gap-2"><span class="text-xl">✦</span><div><h3 class="font-black">Fee Exemption</h3><p class="text-xs text-violet-100">Grant a monthly fee waiver</p></div></div><button type="button" onclick="closeModal('customExemptionModal')" class="text-white text-2xl">×</button></div>
+    <div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-visible border border-violet-100">
+      <div class="rounded-t-2xl bg-gradient-to-r from-violet-700 to-indigo-700 px-5 py-4 text-white flex items-center justify-between"><div class="flex items-center gap-2"><span class="text-xl">✦</span><div><h3 class="font-black">Fee Exemption</h3><p class="text-xs text-violet-100">Grant a monthly fee waiver</p></div></div><button type="button" onclick="closeModal('customExemptionModal')" class="text-white text-2xl">×</button></div>
       <form onsubmit="confirmCustomExemption(event)" class="p-5 space-y-4">
         <div class="rounded-xl bg-violet-50 border border-violet-100 p-3"><p id="exemptStudentName" class="font-bold text-violet-900 text-sm"></p><p id="exemptMonthName" class="text-xs text-violet-700 mt-1"></p></div>
-        <div><label for="exemptReason" class="block text-xs font-bold text-slate-600 mb-1">Reason for Exemption</label><textarea id="exemptReason" rows="3" required class="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm focus:ring-2 focus:ring-violet-400 outline-none" placeholder="e.g. Scholarship, financial concession..."></textarea></div>
-        <div class="flex gap-2"><button type="button" onclick="closeModal('customExemptionModal')" class="flex-1 rounded-xl bg-slate-100 text-slate-700 py-3 font-bold text-sm">Cancel</button><button type="submit" class="flex-1 rounded-xl bg-violet-600 hover:bg-violet-700 text-white py-3 font-bold text-sm">Confirm Exemption</button></div>
+        <div class="relative"><label class="block text-xs font-bold text-slate-600 mb-1">Reason for Exemption</label><input type="hidden" id="exemptReasonValue" value=""><button type="button" id="exemptReasonSelected" onclick="toggleExemptionReasonMenu()" class="w-full flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-left focus:ring-2 focus:ring-violet-400"><span>Select a reason</span><span aria-hidden="true">⌄</span></button><div id="exemptReasonMenu" class="hidden absolute z-[250] top-full left-0 right-0 mt-1 rounded-xl border border-violet-100 bg-white shadow-2xl max-h-[42vh] overflow-y-auto overscroll-contain"><button type="button" onclick="selectExemptionReason('Not Coming')" class="w-full text-left px-4 py-3 text-sm hover:bg-violet-50 border-b border-slate-100">Not Coming</button><button type="button" onclick="selectExemptionReason('Tuition Off')" class="w-full text-left px-4 py-3 text-sm hover:bg-violet-50 border-b border-slate-100">Tuition Off</button><button type="button" onclick="selectExemptionReason('Allah ke vaste maaf')" class="w-full text-left px-4 py-3 text-sm hover:bg-violet-50 border-b border-slate-100">Allah ke vaste maaf</button><button type="button" onclick="selectExemptionReason('Others')" class="w-full text-left px-4 py-3 text-sm hover:bg-violet-50">Others</button></div></div><div id="exemptOtherReasonWrap" class="hidden"><label for="exemptOtherReason" class="block text-xs font-bold text-slate-600 mb-1">Enter Other Reason</label><input id="exemptOtherReason" type="text" class="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm focus:ring-2 focus:ring-violet-400 outline-none" placeholder="Type your reason here..."></div>
+        <div class="flex gap-2"><button type="button" onclick="closeModal('customExemptionModal')" class="flex-1 rounded-xl bg-slate-100 text-slate-700 py-3 font-bold text-sm">Cancel</button><button type="submit" class="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white py-3 font-bold text-sm">Confirm Exemption</button></div>
       </form>
     </div>
   </div>
